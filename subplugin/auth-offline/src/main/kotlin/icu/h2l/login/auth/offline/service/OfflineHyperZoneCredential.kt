@@ -92,6 +92,7 @@ class OfflineHyperZoneCredential(
         val pendingRegistration = pendingRegistrations.consume(registrationId) ?: return false
         val created = repository.create(
             name = pendingRegistration.normalizedName,
+            originalName = registrationName,
             passwordHash = pendingRegistration.passwordHash,
             hashFormat = pendingRegistration.hashFormat,
             userUUID = userUUID,

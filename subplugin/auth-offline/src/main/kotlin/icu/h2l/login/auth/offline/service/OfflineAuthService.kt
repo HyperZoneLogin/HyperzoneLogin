@@ -90,6 +90,7 @@ class OfflineAuthService(
             return createOfflinePasswordEntry(
                 player = player,
                 hyperZonePlayer = hyperZonePlayer,
+                username = username,
                 normalizedName = normalizedName,
                 password = password,
                 userUUID = profile.id,
@@ -141,6 +142,7 @@ class OfflineAuthService(
         return createOfflinePasswordEntry(
             player = player,
             hyperZonePlayer = hyperZonePlayer,
+            username = username,
             normalizedName = normalizedName,
             password = password,
             userUUID = profile.id,
@@ -152,6 +154,7 @@ class OfflineAuthService(
     private fun createOfflinePasswordEntry(
         player: Player,
         hyperZonePlayer: icu.h2l.api.player.HyperZonePlayer,
+        username: String,
         normalizedName: String,
         password: String,
         userUUID: UUID,
@@ -162,6 +165,7 @@ class OfflineAuthService(
     ): Result {
         val created = repository.create(
             name = normalizedName,
+            originalName = username,
             passwordHash = hashPassword(password),
             hashFormat = HASH_FORMAT_SHA256,
             userUUID = userUUID
@@ -170,7 +174,7 @@ class OfflineAuthService(
             if (markVerified) {
                 HyperZoneCredentialFlowProvider.get().submitCredential(
                     hyperZonePlayer,
-                    offlineCredential(normalizedName, userUUID = userUUID)
+                    offlineCredential(normalizedName, registrationName = username, userUUID = userUUID)
                 )
                 runCatching {
                     HyperZoneCredentialFlowProvider.get().overVerify(hyperZonePlayer)
@@ -268,7 +272,7 @@ class OfflineAuthService(
 
         HyperZoneCredentialFlowProvider.get().submitCredential(
             hyperPlayer,
-            offlineCredential(entry.name, userUUID = entry.userUUID)
+            offlineCredential(entry.name, registrationName = entry.getProfileName(), userUUID = entry.userUUID)
         )
         runCatching {
             HyperZoneCredentialFlowProvider.get().overVerify(hyperPlayer)
@@ -553,7 +557,7 @@ class OfflineAuthService(
 
         HyperZoneCredentialFlowProvider.get().submitCredential(
             hyperPlayer,
-            offlineCredential(entry.name, userUUID = userUUID)
+            offlineCredential(entry.name, registrationName = entry.getProfileName(), userUUID = userUUID)
         )
         runCatching {
             HyperZoneCredentialFlowProvider.get().overVerify(hyperPlayer)
@@ -659,7 +663,7 @@ class OfflineAuthService(
         return SessionPrepareResult(
             passed = true,
             message = OfflineAuthMessages.SESSION_AUTO_LOGIN,
-            credential = offlineCredential(entry.name, userUUID = userUUID),
+            credential = offlineCredential(entry.name, registrationName = entry.getProfileName(), userUUID = userUUID),
         )
     }
 
@@ -911,7 +915,7 @@ class OfflineAuthService(
 
     private fun offlineCredential(
         normalizedName: String,
-        registrationName: String = normalizedName,
+        registrationName: String,
         userUUID: UUID? = null,
         pendingRegistrationId: UUID? = null
     ): OfflineHyperZoneCredential {

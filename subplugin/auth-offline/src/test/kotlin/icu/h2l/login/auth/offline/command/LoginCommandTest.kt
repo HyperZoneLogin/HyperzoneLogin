@@ -120,6 +120,7 @@ class LoginCommandTest {
         insertProfile()
         repository.create(
             name = NORMALIZED_NAME,
+            originalName = USERNAME,
             passwordHash = hashPassword(VALID_PASSWORD),
             hashFormat = "sha256",
             userUUID = PROFILE.id
@@ -141,6 +142,7 @@ class LoginCommandTest {
         insertProfile()
         repository.create(
             name = NORMALIZED_NAME,
+            originalName = USERNAME,
             passwordHash = hashPassword(VALID_PASSWORD),
             hashFormat = "sha256",
             userUUID = PROFILE.id
