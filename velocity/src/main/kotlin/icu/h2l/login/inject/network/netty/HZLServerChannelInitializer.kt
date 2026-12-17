@@ -44,6 +44,10 @@ import java.util.concurrent.CopyOnWriteArrayList
  * 通过 [install] 自举：内部完成「读取 server initializer 原子引用 → 用自身包裹原
  * initializer → 写回」，调用方只需一行 [install] 即可完成注入。已绑定 listener 的既有
  * endpoint 通过 [retrofitExistingEndpoints] 兜底回注。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级 Velocity 时必须核对客户端 pipeline 中 `"handler"` 的名字与位置，以及
+ * serverChannelInitializer 字段名 / 持有器类型；登录包拦截依赖本初始化器在 handler 之前注入。
  */
 class HZLServerChannelInitializer(
     private val original: ChannelInitializer<Channel>,

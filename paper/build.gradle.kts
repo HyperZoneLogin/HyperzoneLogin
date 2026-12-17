@@ -26,8 +26,8 @@ plugins {
 }
 
 dependencies {
-    paperweight.paperDevBundle("26.3.build.+")
-    compileOnly("io.papermc.paper:paper-api:26.3.build.+")
+    paperweight.paperDevBundle("26.4.build.+")
+    compileOnly("io.papermc.paper:paper-api:26.4.build.+")
     // 仅用于把导出的 NBT 格式化成可读的 SNBT（Paper 本身不提供 adventure-nbt）。
     implementation(libs.adventureNbt)
 }

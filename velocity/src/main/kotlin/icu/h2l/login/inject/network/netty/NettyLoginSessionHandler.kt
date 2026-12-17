@@ -32,11 +32,15 @@ import com.velocitypowered.proxy.connection.MinecraftSessionHandler
 import com.velocitypowered.proxy.connection.client.InitialLoginSessionHandler
 import com.velocitypowered.proxy.connection.client.LoginInboundConnection
 import com.velocitypowered.proxy.crypto.EncryptionUtils
+import com.velocitypowered.proxy.crypto.SessionKeyExchange
 import com.velocitypowered.proxy.protocol.StateRegistry
 import com.velocitypowered.proxy.protocol.netty.MinecraftDecoder
+import com.velocitypowered.proxy.protocol.packet.ClientboundApplyOptionsPacket
+import com.velocitypowered.proxy.protocol.packet.ConnectionOptions
 import com.velocitypowered.proxy.protocol.packet.EncryptionRequestPacket
 import com.velocitypowered.proxy.protocol.packet.EncryptionResponsePacket
 import com.velocitypowered.proxy.protocol.packet.ServerLoginPacket
+import com.velocitypowered.proxy.protocol.packet.ServerboundOptionsAppliedPacket
 import icu.h2l.api.event.connection.OpenPreLoginEvent
 import icu.h2l.api.event.connection.OpenStartAuthEvent
 import icu.h2l.api.util.RemapUtils
@@ -58,9 +62,21 @@ import java.net.InetSocketAddress
 import java.security.GeneralSecurityException
 import java.security.KeyPair
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.*
 import java.util.concurrent.ThreadLocalRandom
 
+/**
+ * 拦截并接管客户端登录阶段（等价于改写 Velocity `InitialLoginSessionHandler`）。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级 Minecraft / Velocity 时必须核对：
+ * - `EncryptionRequest` / `EncryptionResponse` 的字段与加密算法（26.4 起为 X25519 + HKDF）；
+ * - 是否需要在启用加密前等待 `ApplyOptions` / `OptionsApplied`；
+ * - `ServerLoginSuccess` 新增字段（26.2 sessionId、26.4 options）；
+ * - 压缩启用的时机（26.4 起延迟到 `LoginAcknowledged`）。
+ * 不要直接把新版本 Velocity 的 `InitialLoginSessionHandler` 逻辑照搬到这里而不比对差异。
+ */
 class NettyLoginSessionHandler(
     private val proxy: VelocityServer,
     private val mcConnection: MinecraftConnection,
@@ -68,6 +84,12 @@ class NettyLoginSessionHandler(
 ) : ChannelInboundHandlerAdapter() {
     companion object {
         val logger: Logger = LogManager.getLogger(InitialLoginSessionHandler::class.java)
+
+        /**
+         * 26.4+ 密钥交换包里 serverId 字段的固定值，同时也是 HKDF 派生时服务端侧的名字。
+         * 与 Velocity `InitialLoginSessionHandler.KEY_EXCHANGE_SERVER_ID` 保持一致。
+         */
+        private const val KEY_EXCHANGE_SERVER_ID = "server"
     }
 
     private lateinit var sessionHandler: InitialLoginSessionHandler
@@ -77,6 +99,15 @@ class NettyLoginSessionHandler(
     private var verify: ByteArray = VelocityInternalAccess.EMPTY_BYTE_ARRAY
     private var onlineMode: Boolean = true
 
+    // ==== Minecraft 26.4+ 登录密钥交换（X25519 + HKDF，延迟启用加密） ====
+    // 26.4 起登录加密从 RSA 改为 X25519，并且客户端要在 ApplyOptions 确认后才切换加密；
+    // 这里的字段保存请求与确认窗口之间的中间态，不能在未收到确认前启用加密。
+    private var keyExchangePair: KeyPair? = null
+    private var keyExchangeSalt: Long = 0L
+    private var keyExchangeShouldAuthenticate: Boolean = false
+    private var pendingSessionKeys: SessionKeyExchange.SessionKeys? = null
+    private var pendingServerId: String? = null
+
 
     override fun channelRead(ctx: ChannelHandlerContext, msg: Any?) {
         initFields()
@@ -84,6 +115,7 @@ class NettyLoginSessionHandler(
         when (msg) {
             is ServerLoginPacket -> handleServerLogin(ctx, msg)
             is EncryptionResponsePacket -> handleEncryptionResponse(ctx, msg)
+            is ServerboundOptionsAppliedPacket -> handleOptionsApplied(ctx, msg)
             else -> super.channelRead(ctx, msg)
         }
     }
@@ -109,6 +141,25 @@ class NettyLoginSessionHandler(
     }
 
     private fun generateEncryptionRequest(shouldAuthenticate: Boolean): EncryptionRequestPacket {
+        // ==== 26.4+ 版本兼容：登录加密请求格式变更 ====
+        // 26.4 起不再使用 RSA + verifyToken，而是 X25519 公钥 + salt 的密钥交换；
+        // 字段依次为 salt(long)、serverId("server")、publicKey(X.509)、shouldAuthenticate。
+        // 对应的响应处理见 [handleEncryptionResponse] / [handleOptionsApplied]。
+        if (mcConnection.protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_26_4)) {
+            val secureRandom = SecureRandom()
+            val keyPair = SessionKeyExchange.generateKeyPair(secureRandom)
+            keyExchangePair = keyPair
+            keyExchangeSalt = secureRandom.nextLong()
+            keyExchangeShouldAuthenticate = shouldAuthenticate
+
+            val request = EncryptionRequestPacket()
+            request.serverId = KEY_EXCHANGE_SERVER_ID
+            request.publicKey = keyPair.public.encoded
+            request.salt = keyExchangeSalt
+            VelocityInternalAccess.setEncryptionRequestShouldAuthenticate(request, shouldAuthenticate)
+            return request
+        }
+
         val verify = ByteArray(4)
         ThreadLocalRandom.current().nextBytes(verify)
 
@@ -214,7 +265,10 @@ class NettyLoginSessionHandler(
                         if (mcConnection.protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_1_20_5)) {
 //                            高版本离线也可以加密
                             val request: EncryptionRequestPacket = generateEncryptionRequest(onlineMode)
-                            this.verify = request.verifyToken.copyOf(4)
+                            // 26.4+ 的请求里没有 verifyToken，密钥确认走签名校验
+                            if (mcConnection.protocolVersion.lessThan(ProtocolVersion.MINECRAFT_26_4)) {
+                                this.verify = request.verifyToken.copyOf(4)
+                            }
                             mcConnection.write(request)
                             cState = 2
                         } else {
@@ -323,10 +377,15 @@ class NettyLoginSessionHandler(
         aState(2)
         cState = 3
         check(this::login.isInitialized) { "No ServerLogin packet received yet." }
-        this.login
+
+        // ==== 26.4+ 版本兼容：X25519 密钥交换响应 ====
+        // 不能在这里立刻 enableEncryption：客户端要等收到 ApplyOptions 并确认后才切加密。
+        if (mcConnection.protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_26_4)) {
+            handleKeyExchangeResponse(packet)
+            return
+        }
 
         check(verify.isNotEmpty()) { "No EncryptionRequest packet sent yet." }
-
 
         try {
             val serverKeyPair: KeyPair = server.serverKeyPair
@@ -356,6 +415,65 @@ class NettyLoginSessionHandler(
             logger.error("认证出错", e)
             mcConnection.close(true)
         }
+    }
+
+    // ==== MC 26.4+ 版本兼容：X25519 密钥交换（替代 RSA EncryptionResponse 校验） ====
+    private fun handleKeyExchangeResponse(packet: EncryptionResponsePacket) {
+        val keyPair = keyExchangePair ?: throw IllegalStateException("No EncryptionRequest packet sent yet.")
+        keyExchangePair = null
+        try {
+            val keys = SessionKeyExchange.deriveServerSide(
+                keyPair,
+                KEY_EXCHANGE_SERVER_ID,
+                SessionKeyExchange.parsePublicKey(packet.publicKey),
+                login.getUsername(),
+                mcConnection.protocolVersion.protocol,
+                keyExchangeSalt,
+                keyExchangeShouldAuthenticate,
+            )
+            check(MessageDigest.isEqual(keys.integrityDigest(), packet.signature)) {
+                "Invalid key exchange signature."
+            }
+            pendingSessionKeys = keys
+            pendingServerId = keys.serverId()
+
+            // 26.4+：先让客户端切换加密，等它回复 ServerboundOptionsAppliedPacket 后才能
+            // 启用本端加密并继续登录流程（否则会解析到明文/密文混合的数据）。
+            mcConnection.write(ClientboundApplyOptionsPacket(ConnectionOptions.ENCRYPTION))
+            cState = 4
+        } catch (e: Throwable) {
+            logger.error("26.4 密钥交换认证出错", e)
+            mcConnection.close(true)
+        }
+    }
+
+    // ==== MC 26.4+ 版本兼容：客户端确认 ApplyOptions 后才真正启用加密 ====
+    private fun handleOptionsApplied(ctx: ChannelHandlerContext, packet: ServerboundOptionsAppliedPacket) {
+        if (mcConnection.protocolVersion.lessThan(ProtocolVersion.MINECRAFT_26_4)) {
+            super.channelRead(ctx, packet)
+            return
+        }
+        aState(4)
+        cState = 5
+
+        val keys = pendingSessionKeys
+        val serverId = pendingServerId
+        pendingSessionKeys = null
+        pendingServerId = null
+        if (keys == null || serverId == null) {
+            mcConnection.close(true)
+            return
+        }
+
+        try {
+            mcConnection.enableEncryption(keys)
+        } catch (e: GeneralSecurityException) {
+            logger.error("Unable to enable encryption for connection", e)
+            mcConnection.close(true)
+            return
+        }
+
+        doLogin(encrypt = false, serverId = serverId, decryptedSharedSecret = null)
     }
 
 

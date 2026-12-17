@@ -56,6 +56,13 @@ import java.util.UUID
  * - 所有 `lazy` 初始化均延迟到首次使用时，避免插件启动时因依赖缺失而崩溃。
  * - 对于同一字段/方法在不同 Velocity 版本中名称不同的情况，使用候选名列表。
  * - 对于跨版本构造函数参数可能变化的类，使用模糊构造函数匹配。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级 Velocity 时必须对照官方仓库重新核对本对象中的：
+ * - 类名 / 字段名 / 方法名 / 构造器签名（尤其是 `InitialLoginSessionHandler`、
+ *   `AuthSessionHandler`、`ConnectedPlayer`、`ConnectionManager`）；
+ * - 加密与协议相关内部 API（26.4 起 `MinecraftConnection.enableEncryption(SessionKeys)`）；
+ * - 反射失败时是否被静默吞掉，避免升级后以“功能偶尔失效”的形式暴露。
  */
 @Suppress("MemberVisibilityCanBePrivate")
 object VelocityInternalAccess {

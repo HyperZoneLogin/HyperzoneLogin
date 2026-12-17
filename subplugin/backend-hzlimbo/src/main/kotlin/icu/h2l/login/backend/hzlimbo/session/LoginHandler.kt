@@ -37,6 +37,10 @@ import java.util.UUID
  * 登录阶段：离线模式直接发 LoginSuccess，等客户端 LoginAcknowledged 后进入 configuration。
  *
  * limbo 不做 infoForwarding，用户名不可信，UUID 直接按离线算法派生即可。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级协议时核对 `ServerLoginSuccessPacket` 字段：26.2+ 需要 sessionId，26.4+ 需要 options；
+ * 本 limbo 链路（代理到 limbo 的后端连接）未启用加密/压缩，options 保持 NONE。
  */
 class LoginHandler(
     private val connection: MinecraftConnection,

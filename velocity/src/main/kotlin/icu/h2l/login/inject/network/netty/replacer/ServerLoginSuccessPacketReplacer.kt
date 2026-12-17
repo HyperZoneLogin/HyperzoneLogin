@@ -33,6 +33,13 @@ import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelOutboundHandlerAdapter
 import io.netty.channel.ChannelPromise
 
+/**
+ * 登录成功包身份改写器。
+ *
+ * @HZL-COMPAT[26.4]
+ * 只 rewrites uuid/username/properties，必须保留 `ServerLoginSuccessPacket` 的新增字段
+ * （26.2 sessionId、26.4 options）。升级协议后确认这些字段没有被替换/重建包时丢失。
+ */
 class ServerLoginSuccessPacketReplacer(
     private val channel: Channel
 ) : ChannelOutboundHandlerAdapter() {
