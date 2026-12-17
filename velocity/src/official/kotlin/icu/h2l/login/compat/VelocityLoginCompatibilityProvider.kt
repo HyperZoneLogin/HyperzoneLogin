@@ -25,6 +25,13 @@ import com.velocitypowered.proxy.VelocityServer
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import java.util.concurrent.CompletableFuture
 
+/**
+ * 官方 Velocity 版本的兼容 Provider。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级官方 Velocity 时核对 `VelocityServer.registerConnection` 签名；
+ * 官方版本没有 CTD 的身份锁收尾钩子，不要在此强行补语义。
+ */
 internal object VelocityLoginCompatibilityProvider {
     val current: VelocityLoginCompatibility = OfficialVelocityLoginCompatibility
 }

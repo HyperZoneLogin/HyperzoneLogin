@@ -42,6 +42,10 @@ import com.velocitypowered.api.network.ProtocolVersion
  *
  * 参考：ViaVersion `ServerboundPackets1_19_3` / `1_19_4` / `1_20_3` / `1_20_5` /
  * `1_21_2` / `1_21_4` / `1_21_5` / `1_21_6` / `26_1` / `26_3`。
+ *
+ * @HZL-COMPAT[26.4]
+ * 26.4 已验证 `minecraft:chat_session_update` 仍为 0x0A（Paper 26.4 codecgen 导出）。
+ * 升级到新版本时必须重新导出 serverbound 包 id；若变更则追加表项，不要修改旧表项。
  */
 object ChatSessionUpdatePacketIdResolver {
 

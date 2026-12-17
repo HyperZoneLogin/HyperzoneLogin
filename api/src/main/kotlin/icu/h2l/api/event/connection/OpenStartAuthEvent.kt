@@ -39,6 +39,9 @@ import java.util.*
  * @property userName 当前参与认证的用户名
  * @property userUUID 当前参与认证的 UUID
  * @property serverId 本次会话使用的认证 serverId
+ *   @HZL-COMPAT[26.4] 该值必须当作不透明字符串透传给 hasJoined：
+ *   26.4 之前是 RSA 的 SHA-1 十六进制签名，26.4 起（X25519 密钥交换）是 base32hex HMAC 摘要。
+ *   渠道模块不得自行解析、重算或假设其格式。
  * @property playerIp 玩家 IP 字符串
  * @property channel 当前登录连接对应的 Netty channel
  * @property isOnline 进入该阶段前判定出的在线模式标记

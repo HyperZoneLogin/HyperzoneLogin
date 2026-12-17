@@ -34,7 +34,12 @@ import net.kyori.adventure.nbt.LongArrayBinaryTag
  *
  * 这些包以「原始字节（packet id + payload）」形式直接写入连接，绕过 [com.velocitypowered.proxy.protocol.netty.MinecraftEncoder]
  * 的包 id 映射（它对非 [com.velocitypowered.proxy.protocol.MinecraftPacket] 的 [ByteBuf] 直接透传），
- * 再由帧编码器补齐长度前缀。当前编码格式与包 id 映射覆盖 1.20.2 ~ 26.3。
+ * 再由帧编码器补齐长度前缀。当前编码格式与包 id 映射覆盖 1.20.2 ~ 26.4。
+ *
+ * @HZL-COMPAT[26.4]
+ * 26.4 起 play 阶段 clientbound 包 id 整体 +1（26.4 snapshot-8 renumber），并且
+ * JoinGame 移除了 partial hashed seed 与 debug 标志字段。升级 Minecraft 版本时
+ * 必须重新核对本文件所有包 id 与字段布局（可用 Paper 的 codecgen 导出）。
  */
 object PlayPackets {
 
@@ -62,6 +67,7 @@ object PlayPackets {
     // ---------------------------------------------------------------------
 
     private fun joinGameId(p: Int): Int = when {
+        p >= ProtocolVersions.P_26_4 -> 0x33
         p >= ProtocolVersions.P_26_3 -> 0x32
         p >= ProtocolVersions.P_26_1 -> 0x31
         p >= ProtocolVersions.P_1_21_9 -> 0x30
@@ -72,6 +78,7 @@ object PlayPackets {
     }
 
     private fun abilitiesId(p: Int): Int = when {
+        p >= ProtocolVersions.P_26_4 -> 0x42
         p >= ProtocolVersions.P_26_3 -> 0x41
         p >= ProtocolVersions.P_26_1 -> 0x40
         p >= ProtocolVersions.P_1_21_9 -> 0x3E
@@ -82,6 +89,7 @@ object PlayPackets {
     }
 
     private fun positionAndLookId(p: Int): Int = when {
+        p >= ProtocolVersions.P_26_4 -> 0x4A
         p >= ProtocolVersions.P_26_3 -> 0x49
         p >= ProtocolVersions.P_26_1 -> 0x48
         p >= ProtocolVersions.P_1_21_9 -> 0x46
@@ -92,6 +100,7 @@ object PlayPackets {
     }
 
     private fun spawnPositionId(p: Int): Int = when {
+        p >= ProtocolVersions.P_26_4 -> 0x64
         p >= ProtocolVersions.P_26_3 -> 0x63
         p >= ProtocolVersions.P_26_1 -> 0x61
         p >= ProtocolVersions.P_1_21_9 -> 0x5F
@@ -103,6 +112,7 @@ object PlayPackets {
     }
 
     private fun gameEventId(p: Int): Int = when {
+        p >= ProtocolVersions.P_26_4 -> 0x28
         p >= ProtocolVersions.P_26_3 -> 0x27
         p >= ProtocolVersions.P_1_21_9 -> 0x26
         p >= ProtocolVersions.P_1_21_5 -> 0x22
@@ -112,6 +122,7 @@ object PlayPackets {
     }
 
     private fun chunkId(p: Int): Int = when {
+        p >= ProtocolVersions.P_26_4 -> 0x2F
         p >= ProtocolVersions.P_26_3 -> 0x2E
         p >= ProtocolVersions.P_26_1 -> 0x2D
         p >= ProtocolVersions.P_1_21_9 -> 0x2C
@@ -123,6 +134,7 @@ object PlayPackets {
 
     /** `initialize_border` 的包 id（各版本不同；未知版本返回 null，不发送边界）。 */
     private fun borderId(p: Int): Int? = when {
+        p >= ProtocolVersions.P_26_4 -> 0x2D
         p >= ProtocolVersions.P_26_3 -> 0x2C
         p == ProtocolVersions.P_26_2 -> null // 26.2 未验证，避免发包错位
         p >= ProtocolVersions.P_26_1 -> 0x2B
@@ -158,7 +170,10 @@ object PlayPackets {
             ProtocolUtils.writeString(buf, "minecraft:overworld")
         }
         ProtocolUtils.writeString(buf, "minecraft:overworld") // level name
-        buf.writeLong(0L) // seed
+        // ==== 26.4 版本兼容：JoinGame 移除了 partial hashed seed 与 debug 字段 ====
+        if (p < ProtocolVersions.P_26_4) {
+            buf.writeLong(0L) // seed (1.15 ~ 26.3)
+        }
         if (p >= ProtocolVersions.P_26_3) {
             ProtocolUtils.writeVarInt(buf, GAME_MODE_ADVENTURE)
             ProtocolUtils.writeVarInt(buf, -1) // previous gamemode
@@ -166,7 +181,9 @@ object PlayPackets {
             buf.writeByte(GAME_MODE_ADVENTURE)
             buf.writeByte(-1) // previous gamemode
         }
-        buf.writeBoolean(false) // debug
+        if (p < ProtocolVersions.P_26_4) {
+            buf.writeBoolean(false) // debug (1.16 ~ 26.3)
+        }
         buf.writeBoolean(false) // flat
         buf.writeBoolean(false) // last death position present
         ProtocolUtils.writeVarInt(buf, 0) // portal cooldown

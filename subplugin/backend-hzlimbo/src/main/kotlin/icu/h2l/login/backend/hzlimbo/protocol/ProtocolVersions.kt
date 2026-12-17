@@ -25,6 +25,10 @@ package icu.h2l.login.backend.hzlimbo.protocol
  * 1.20.2+ 相关协议版本号常量，以及 codec/tags 资源文件的分组键。
  *
  * 这里刻意按「协议号」而不是 `ProtocolVersion` 枚举名做比较，直接比较协议号最不容易出错。
+ *
+ * @HZL-COMPAT[26.4]
+ * 每次 Minecraft 大版本更新都要新增协议号常量并核对 codecKey/tagsKey 的分组；
+ * 资源文件必须同步补齐，否则 limbo 会在 configuration 阶段缺包或使用错误注册表。
  */
 object ProtocolVersions {
 
@@ -45,6 +49,10 @@ object ProtocolVersions {
     const val P_26_1 = 775
     const val P_26_2 = 776
     const val P_26_3 = 777
+    // ==== 26.4 版本兼容：26.4=778，26.4.1=779 ====
+    // 26.4 起登录加密方式变更（X25519），客户端登录流程与本模块协议包 id 均需同步更新。
+    const val P_26_4 = 778
+    const val P_26_4_1 = 779
 
     fun isSupported(protocol: Int): Boolean = protocol >= MIN_PROTOCOL
 
@@ -52,6 +60,7 @@ object ProtocolVersions {
      * 依据协议号选择 registry codec 资源键（不含 `.nbt` 后缀与目录前缀）。
      */
     fun codecKey(protocol: Int): String = when {
+        protocol >= P_26_4 -> "26_4"
         protocol >= P_26_3 -> "26_3"
         protocol >= P_26_2 -> "26_2"
         protocol >= P_26_1 -> "26_1"
@@ -72,6 +81,7 @@ object ProtocolVersions {
      * 依据协议号选择 registry tags 资源键（仅 1.20.5+ 使用）。
      */
     fun tagsKey(protocol: Int): String = when {
+        protocol >= P_26_4 -> "26_4"
         protocol >= P_26_3 -> "26_3"
         protocol >= P_26_2 -> "26_2"
         protocol >= P_26_1 -> "26_1"

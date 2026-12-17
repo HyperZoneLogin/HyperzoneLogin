@@ -35,6 +35,10 @@ package icu.h2l.login.backend.hzlimbo.world
  * - `RegistryDataLoader` 的“必须非空”校验：各实体变体 registry。
  *
  * 这里的规则同时用于运行时裁剪与资源文件预裁剪（发布时缩小体积）。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级版本时对照新版本 `codec_<version>.snbt` 的顶层 registry 清单：
+ * 新增的同步 registry 必须评估是否加入 [CODEC]；客户端会在加载注册表时校验非空。
  */
 object MinimalRegistryTable {
 
@@ -119,5 +123,18 @@ object MinimalRegistryTable {
         "minecraft:wolf_sound_variant" to Rule.First(1),
         "minecraft:wolf_variant" to Rule.First(1),
         "minecraft:zombie_nautilus_variant" to Rule.First(1),
+        // ==== 26.4 版本兼容：26.4 新增/转入同步的 registry ====
+        // 26.4 的 RegistrySynchronization 额外同步这些 registry；客户端初始化物品组件、
+        // 对话、聊天类型与生物变体时可能按 key 或“必须非空”校验引用它们。
+        // 升级版本时必须对照 codec_<version>.snbt 的顶层 registry 清单逐项核对。
+        "minecraft:trim_pattern" to Rule.All,
+        "minecraft:enchantment" to Rule.All,
+        "minecraft:dialog" to Rule.All,
+        "minecraft:chat_type" to Rule.All,
+        "minecraft:dispense_behavior" to Rule.All,
+        "minecraft:block_sound_set" to Rule.All,
+        "minecraft:sulfur_cube_archetype" to Rule.All,
+        "minecraft:test_instance" to Rule.All,
+        "minecraft:test_environment" to Rule.All,
     )
 }

@@ -2,8 +2,8 @@ metadata.format.version = "1.1"
 
 [versions]
 
-velocity = "4.3.0"
-velocityCtd = "4.3.0"
+velocity = "4.4.1"
+velocityCtd = "4.4.1-SNAPSHOT"
 asm = "9.7"
 shadow = "9.4.1"
 spotless = "7.2.1"
@@ -19,7 +19,7 @@ sqlite = "3.47.1.0"
 mysql = "8.4.0"
 mariadb = "3.4.1"
 hikari = "5.0.1"
-netty = "4.2.5.Final"
+netty = "4.2.22.Final"
 gson = "2.8.9"
 log4j = "2.14.1"
 guice = "4.2.3"
@@ -33,7 +33,7 @@ lombok = "1.18.46"
 
 [libraries]
 
-brigadier = "com.velocitypowered:velocity-brigadier:1.0.0-SNAPSHOT"
+brigadier = "com.velocitypowered:velocity-brigadier:1.0.0-20261110.144108-12"
 adventureApi = { group = "net.kyori", name = "adventure-api", version.ref = "adventure" }
 adventureNbt = { group = "net.kyori", name = "adventure-nbt", version.ref = "adventure" }
 adventureTextSerializerGson = { group = "net.kyori", name = "adventure-text-serializer-gson", version.ref = "adventure" }

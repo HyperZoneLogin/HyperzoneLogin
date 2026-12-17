@@ -43,6 +43,10 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * 通过 [install] 自举：它内部完成「读取后端 initializer 原子引用 → 用自身包裹原 initializer
  * → 写回」的全过程，调用方只需一行 [install] 即可完成注入并拿到注册器。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级 Velocity 时必须核对 `ConnectionManager` 的 initializer 字段名与持有器类型、
+ * `ChannelInitializer.initChannel` 的反射入口以及后端 pipeline 中 handler 的先后顺序。
  */
 class HZLChannelInitializer(
     private val original: ChannelInitializer<Channel>,

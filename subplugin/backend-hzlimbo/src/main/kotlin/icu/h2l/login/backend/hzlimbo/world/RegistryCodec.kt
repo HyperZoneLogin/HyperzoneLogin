@@ -36,6 +36,11 @@ import java.util.concurrent.ConcurrentHashMap
  * 这里的裁剪是幂等的：对已裁剪数据再跑一次规则不会继续丢条目。
  *
  * 资源文件使用 SNBT（stringified NBT）文本，方便 git 比对；读取时解析为 [CompoundBinaryTag]。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级 Minecraft 时必须重新生成 `codec_<版本>.snbt` / `tags_<版本>.snbt`（Paper 插件的
+ * `/codecgen` 或启动时自动导出），并核对 [MinimalRegistryTable] 对新增 registry 的处理；
+ * 漏掉客户端“必须非空”的 registry 会直接导致登录后崩溃。
  */
 object RegistryCodec {
 

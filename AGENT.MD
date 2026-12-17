@@ -346,3 +346,101 @@ if (existing == null) {
 
 原因：认证凭证只回答“你是谁”，HZL User 回答“这是哪个账号”，InGameProfile 回答“这次进入游戏使用哪个游戏身份”。三者混在一个入口中会导致状态不可审计、错误地切换身份，并产生难以回滚的绑定副作用。
 
+## 14. 版本更新检查清单（Minecraft / Velocity / Paper / CLI）
+
+涉及 Minecraft 版本升级（例如 26.3 → 26.4）、Velocity 升级或 CTD/Paper 依赖升级时，必须逐项检查本节。当前兼容基线（2026-12，26.4 兼容分支）：Velocity API/Proxy `4.4.1`、Velocity-CTD `4.4.1-SNAPSHOT`、Netty `4.2.22.Final`、Paper dev bundle `26.4.build.+`。
+
+### 14.0 已知版本变更记录（26.4，2026-12）
+
+本次 26.4 兼容已确认的流程变化，后续升级时作为对照：
+
+- **登录加密**：26.4 起 `EncryptionRequest` 改为 X25519 公钥 + salt（不再有 verifyToken），`EncryptionResponse` 携带客户端公钥 + 32 字节完整性签名；Mojang `serverId` 变为不透明的 base32hex HMAC 摘要。
+- **延迟启用加密**：服务端必须先发 `ClientboundApplyOptions(ENCRYPTION)`，收到 `ServerboundOptionsApplied` 后才能启用加密。
+- **延迟启用压缩**：`SetCompression` 只通告阈值；`LoginSuccess` 的 `options` 声明 COMPRESSION，压缩在收到 `LoginAcknowledged` 后才启用。
+- **LoginSuccess 字段**：26.2 起 sessionId，26.4 起 options。
+- **协议号**：26.4 = 778，26.4.1 = 779。
+- **Play 包 id**：26.4 snapshot-8 整体重编号（本仓库用到的 clientbound 包均 +1：JoinGame 0x33、PlayerAbilities 0x42、PlayerPosition 0x4A、SpawnPosition 0x64、GameEvent 0x28、Chunk 0x2F、Border 0x2D、KeepAlive 0x2E、PluginMessage 0x19、SystemChat 0x7D）。
+- **JoinGame / Respawn**：26.4 移除 partial hashed seed 与 debug 标志；limbo 的 `PlayPackets.joinGame` 已按此处理。
+- **其他**：客户端新增 `minecraft:mod_list`（Velocity 负责保存与向新后端重放）；handshake 主机名可能带 `?` 查询参数（Velocity 负责剥离）；命令参数序列化有变更（由 Velocity 处理）。
+- **本次验证结果**：`D:\test\26.4` 使用 CLI 部署 Paper 26.4 build 71 + Velocity 4.4.1 成功；自写 26.4 协议客户端已完成 X25519/ApplyOptions/压缩/LoginSuccess/KnownPacks/Registry/Play（JoinGame 0x33 等）全链路登录验证。
+
+### 14.1 版本兼容标记约定
+
+- 所有与协议版本或 Velocity 内部实现强耦合的类，必须在类 KDoc 或文件头部加 `@HZL-COMPAT[<版本>]` 标记，并写明该版本已验证的内容和升级时要重新核对的点。
+- 标记是代码审查和升级时的检索入口，可用 `rg "@HZL-COMPAT"` 找出所有复查点。
+- 新增版本导致行为变化时，更新/追加标记（例如 `@HZL-COMPAT[26.4]`），不要删除旧版本的兼容说明。
+- 当前已标记的重点类/文件至少包括：
+  - `velocity/.../inject/network/netty/NettyLoginSessionHandler.kt`（登录/加密接管）
+  - `velocity/.../inject/network/netty/HZLServerChannelInitializer.kt`、`HZLChannelInitializer.kt`（pipeline 注入）
+  - `velocity/.../vServer/outpre/handler/OutPreAuthSessionHandler.kt`（LoginSuccess / 压缩时序）
+  - `velocity/.../reflect/VelocityInternalAccess.kt`（Velocity 内部反射）
+  - `velocity/.../compat/VelocityLoginCompatibility.kt`（官方/CTD 兼容差异）
+  - `velocity/.../inject/network/netty/replacer/ServerLoginSuccessPacketReplacer.kt`
+  - `api/.../event/connection/OpenStartAuthEvent.kt`（serverId 语义）
+  - `subplugin/backend-hzlimbo/.../protocol/ProtocolVersions.kt`、`PlayPackets.kt`、`ConfigPackets.kt`
+  - `subplugin/backend-hzlimbo/.../world/MinimalRegistryTable.kt`、`RegistryCodec.kt`
+  - `subplugin/backend-hzlimbo/.../session/LoginHandler.kt`
+  - `subplugin/helper-chatsession/.../idtable/ChatSessionUpdatePacketIdResolver.kt`
+  - `paper/.../CodecDumpPlugin.kt`
+
+### 14.2 依赖与仓库更新
+
+1. 更新 `gradle/libs.versions.toml`：`velocity`（official API/proxy）、`velocityCtd`、`netty`、`brigadier` 等；确认 Maven 上对应稳定版/快照真实存在（CTD 与官方版本可能不一致）。
+2. 更新 `paper/build.gradle.kts` 的 `paperweight.paperDevBundle` 与 `paper-api` 版本；Paper 新版本还可能有最低 Java 版本要求（26.4 为 Java 25+）。
+3. 更新本地 Velocity 官方仓库（`D:\self\HZL\Velocity-offical`，注意目录名的官方拼写），拉取最新代码；对比旧版本到新版本的提交：
+   - `git log v<旧>..v<新>`
+   - `git diff v<旧>..v<新> -- proxy/src/main/java/com/velocitypowered/proxy/connection proxy/src/main/java/com/velocitypowered/proxy/protocol api/src/main/java/com/velocitypowered/api`
+   - 重点关注：登录/加密包、压缩与 ApplyOptions、LoginSuccess 字段、handshake 查询参数、协议包 id 重编号、新增/删除 packet 类、ConnectedPlayer/VelocityServer 字段与构造器、事件构造器/API 变更。
+4. 分别编译 official 与 CTD 两种变体（`-PvelocityCtd=true`），确认 `src/official` 与 `src/ctd` 的 compat provider 都适配。
+
+### 14.3 登录流程（最高优先级）
+
+- `EncryptionRequest` / `EncryptionResponse` 格式是否变化（26.4：RSA → X25519 + salt + ApplyOptions，verifyToken 取消）。
+- 是否需要在响应后先通知客户端切换加密、等待 `ServerboundOptionsAppliedPacket` 再调用 `enableEncryption`。
+- 压缩启用时机是否变化（26.4：`SetCompression` 仅通告，客户端 `LoginAcknowledged` 后启用，`ServerLoginSuccess.options` 需声明 COMPRESSION）。
+- `ServerLoginSuccessPacket` 新增字段是否被正确写入并在改写器/重放路径中保留（26.2 sessionId、26.4 options）。
+- `serverId` 的语义与格式是否变化（26.4：不透明 base32hex HMAC，不能解析或重算），认证模块只能透传给 hasJoined。
+- 离线/在线分支、强制离线、`OpenPreLoginEvent` / `OpenStartAuthEvent` / `LoginEvent` 的触发时序是否仍一致。
+- 登录被接管后，客户端状态机（LOGIN → CONFIG → PLAY）切换点是否与 Velocity 官方一致。
+
+### 14.4 Limbo 协议与资源
+
+1. 在 `ProtocolVersions` 新增协议号，并更新 `codecKey` / `tagsKey`。
+2. 用 Paper 的 `CodecDumpPlugin`（`hzl-codecgen`）在目标版本服务端运行：
+   - 日志输出的 clientbound/serverbound 包 id（login/join、abilities、position、spawn、game_event、chunk、border、chat_session_update 等）必须与 `PlayPackets.kt` / `ConfigPackets.kt` / helper-chatsession 表逐项比对；
+   - `plugins/hzl-codecgen/codec_<key>.snbt`、`tags_<key>.snbt` 复制到 `subplugin/backend-hzlimbo/src/main/resources/dimension/`；
+   - `CodecDumpPlugin.codecKey` 必须同步更新。
+3. 检查 `JoinGame` / `Respawn` 字段增删（26.4：移除 partial hashed seed 与 debug 标志）。
+4. 检查 `MinimalRegistryTable`：新版本同步的 registry 若被客户端硬引用或要求非空，必须加入 `CODEC` 规则；否则客户端会在配置阶段崩溃。
+5. 检查 BitSet、chunk section、heightmap、NBT 编码、命令参数序列化等底层编码是否变化（Velocity 已处理的无需重写，但自定义 raw packet 必须手工核对）。
+
+### 14.5 Velocity 内部反射与注入
+
+- 更新后对照 `VelocityInternalAccess` 重新核对：类是否存在、字段/方法名、构造器参数顺序、`MinecraftConnection` 加密方法签名。
+- 关注 `FuzzyLookup` 的候选名是否失效；反射失败不能静默降级成“功能未生效”。
+- 检查客户端/后端 `ChannelInitializer` 包装是否仍能获取到 handler（初始化器字段名、`initChannel` 反射入口、pipeline 中 `handler` 名称与顺序）。
+- 检查 `ConnectedPlayer`、`VelocityServer`、`VelocityServerConnection` 等字段（`profile`、`connectionInFlight`、`connectedServer`、`connectionsByName` 等）是否改名或移动。
+- 事件/包类改动（如 26.4 LoginSuccess options、KickedFromServerEvent 构造器）不能破坏反射或兼容 provider。
+
+### 14.6 CLI 与部署验证
+
+- `cli` 使用 PaperMC `fill.papermc.io/v3` API；若部署失败，先确认 API 版本/返回结构、版本排序和最新稳定版判定，不要回退到旧 API。
+- 核对目标版本 Java 要求（Paper 26.4 最低 Java 25）、下载的 JAR 文件名、启动脚本的 Java 参数。
+- 在 `D:\test\<版本>`（例如 `D:\test\26.4`）用当前离线 CLI 执行：
+  `java -jar <all-in-one jar> easydeploy --paper-version <版本> --plugin-jar <jar>`
+- 部署后按需创建 `play/eula.txt`（`eula=true`）与 `velocity/plugins/hyperzonelogin/start.conf`（`ready=true`），启动 Paper 与 Velocity，确认：
+  - Paper 启动到 `Done (...)`；
+  - Velocity 加载插件并监听端口；
+  - 结合实际客户端/协议测试验证 26.4 登录、等待区、切服流程（不能只看“进程启动成功”）。
+- 部署/启动失败时才修 CLI；修复后复测，且不要把测试目录或生成物提交进仓库。
+
+### 14.7 提交前自检
+
+- [ ] `rg "@HZL-COMPAT"` 已覆盖受影响的类，并更新版本号/检查项
+- [ ] official 构建通过，`-PvelocityCtd=true` 构建通过
+- [ ] 受影响的单元测试通过（velocity / limbo / helper-chatsession / 子模块）
+- [ ] 新版本 Paper + Velocity 已在 `D:\test\<版本>` 部署并启动
+- [ ] 真实登录链路（含 26.x 的 key exchange / ApplyOptions / 压缩时序）已验证
+- [ ] codec/tags 资源与包 id 映射已按新版本生成并核对
+- [ ] AGENT.MD 的版本基线与本清单如有变化已同步更新
+

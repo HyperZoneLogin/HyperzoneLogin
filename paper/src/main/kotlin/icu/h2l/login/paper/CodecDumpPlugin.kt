@@ -46,6 +46,12 @@ import java.nio.file.Path
  *
  * Paper 的注册表集合与原版不一致（会多出 `paper:` 命名空间的内容，以及 `worldgen/block_state_provider`），
  * 这里在导出时把这些 Paper 专属内容过滤掉，保证与原版客户端兼容。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级 Paper 依赖后运行本插件：日志会打印 limbo 需要的 clientbound/serverbound 包 id，
+ * `plugins/hzl-codecgen/` 会生成对应版本的 codec/tags SNBT，需要复制到
+ * `subplugin/backend-hzlimbo/src/main/resources/dimension/`。`codecKey()` 必须与
+ * backend-hzlimbo 的 `ProtocolVersions.codecKey` 保持同步。
  */
 class CodecDumpPlugin : JavaPlugin() {
 
@@ -72,8 +78,15 @@ class CodecDumpPlugin : JavaPlugin() {
         )
         GameProtocols.CLIENTBOUND_TEMPLATE.details().listPackets { type, id ->
             val name = type.id().toString()
-            if (name in wanted) {
-                logger.info("[codecgen] $name = 0x${id.toString(16)} ($id)")
+            if (name in wanted || name.contains("position") || name.contains("spawn")) {
+                logger.info("[codecgen] clientbound $name = 0x${id.toString(16)} ($id)")
+            }
+        }
+        // helper-chatsession 使用 serverbound CHAT_SESSION_UPDATE 的包 id，一并导出便于核对。
+        GameProtocols.SERVERBOUND_TEMPLATE.details().listPackets { type, id ->
+            val name = type.id().toString()
+            if (name == "minecraft:chat_session_update") {
+                logger.info("[codecgen] serverbound $name = 0x${id.toString(16)} ($id)")
             }
         }
     }
@@ -98,6 +111,7 @@ class CodecDumpPlugin : JavaPlugin() {
 
     /** 依据协议号映射 codec 资源键，与 backend-hzlimbo 的 ProtocolVersions.codecKey 保持一致。 */
     private fun codecKey(protocol: Int): String = when {
+        protocol >= 778 -> "26_4"
         protocol >= 777 -> "26_3"
         protocol >= 776 -> "26_2"
         protocol >= 775 -> "26_1"

@@ -40,6 +40,7 @@ import com.velocitypowered.proxy.connection.client.ClientConfigSessionHandler
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import com.velocitypowered.proxy.connection.client.LoginInboundConnection
 import com.velocitypowered.proxy.protocol.StateRegistry
+import com.velocitypowered.proxy.protocol.packet.ConnectionOptions
 import com.velocitypowered.proxy.protocol.packet.LoginAcknowledgedPacket
 import com.velocitypowered.proxy.protocol.packet.ServerLoginSuccessPacket
 import com.velocitypowered.proxy.protocol.packet.ServerboundCookieResponsePacket
@@ -68,6 +69,12 @@ private val logger: Logger = LogManager.getLogger(AuthSessionHandler::class.java
 
 /**
  * outpre 模式的登录完成处理器。入口点。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级 Minecraft / Velocity 时必须核对：
+ * - `ServerLoginSuccessPacket` 字段（26.2 sessionId、26.4 options）是否仍按当前协议版本写入；
+ * - `SetCompression` 是否只做通告、压缩是否延迟到 `LoginAcknowledged` 后再启用；
+ * - 客户端登录确认后切换到 CONFIG / PLAY 的时机是否与 Velocity `AuthSessionHandler` 一致。
  *
  * 只承载两种流程共用的登录阶段原语：
  * - 登录成功包发送；
@@ -103,6 +110,12 @@ open class OutPreAuthSessionHandlerLogic(
     private var loginFinalized = false
     private var registeredLogin = false
 
+    // ==== MC 26.4+ 版本兼容：压缩延迟到 LoginAcknowledged 后启用 ====
+    // 26.4 起 SetCompression 只做阈值通告，客户端在 LoginSuccess 携带 COMPRESSION 选项
+    // 并在 LoginAcknowledged 后切换压缩；服务端必须等收到 LoginAcknowledged 再真正启用，
+    // 否则两端帧解码不同步。
+    private var pendingCompressionThreshold: Int = -1
+
     internal fun onReleased(preferredTargetServerName: String?) {
         loginState = State.RELEASED
         connectToReleasedTarget(connectedPlayer, preferredTargetServerName)
@@ -116,7 +129,12 @@ open class OutPreAuthSessionHandlerLogic(
         val threshold = server.configuration.compressionThreshold
         if (threshold >= 0 && mcConnection.protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_1_8)) {
             mcConnection.write(SetCompressionPacket(threshold))
-            mcConnection.setCompressionThreshold(threshold)
+            if (mcConnection.protocolVersion.noLessThan(ProtocolVersion.MINECRAFT_26_4)) {
+                // 26.4+：仅通告，等 LoginAcknowledged 后再启用
+                pendingCompressionThreshold = threshold
+            } else {
+                mcConnection.setCompressionThreshold(threshold)
+            }
         }
 
         validateIdentifiedKey(player, player.uniqueId)
@@ -173,6 +191,13 @@ open class OutPreAuthSessionHandlerLogic(
 //        26_2兼容
         if (inbound.getProtocolVersion().noLessThan(ProtocolVersion.MINECRAFT_26_2)) {
             success.setSessionId(UUID.randomUUID()) // use random uuid for now
+        }
+        // ==== 26.4+ 版本兼容：LoginSuccess 新增 options 字段 ====
+        // 必须在 success 里声明 COMPRESSION，客户端才会在 LoginAcknowledged 后切压缩。
+        if (pendingCompressionThreshold >= 0 &&
+            inbound.getProtocolVersion().noLessThan(ProtocolVersion.MINECRAFT_26_4)
+        ) {
+            success.setOptions(ConnectionOptions.COMPRESSION)
         }
         mcConnection.write(success)
     }
@@ -430,6 +455,14 @@ open class OutPreAuthSessionHandlerLogic(
         if (!loginSuccessSent || loginPhaseCompleted) {
             inbound.disconnect(Component.translatable("multiplayer.disconnect.invalid_player_data"))
             return
+        }
+        // ==== 26.4+ 版本兼容：LoginAcknowledged 是最后一个未压缩包 ====
+        // 与 Velocity AuthSessionHandler 一样，收到确认后、切换 CONFIG 之前启用压缩。
+        if (pendingCompressionThreshold >= 0 &&
+            inbound.getProtocolVersion().noLessThan(ProtocolVersion.MINECRAFT_26_4)
+        ) {
+            mcConnection.setCompressionThreshold(pendingCompressionThreshold)
+            pendingCompressionThreshold = -1
         }
         loginState = State.BRIDGING
         enterPostLoginPhase(true)

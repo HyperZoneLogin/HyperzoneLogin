@@ -25,6 +25,13 @@ import com.velocitypowered.proxy.VelocityServer
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import java.util.concurrent.CompletableFuture
 
+/**
+ * 官方 Velocity 与 Velocity-CTD 的登录/注册兼容差异入口。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级任意一方（或两者版本不一致）时，检查 official / ctd 两个 Provider 是否都仍存在、
+ * 签名是否变化、CTD 的 `registerConnection` / 身份锁收尾语义是否与官方一致。
+ */
 internal interface VelocityLoginCompatibility {
     fun registerConnection(server: VelocityServer, player: ConnectedPlayer): CompletableFuture<Boolean>
 

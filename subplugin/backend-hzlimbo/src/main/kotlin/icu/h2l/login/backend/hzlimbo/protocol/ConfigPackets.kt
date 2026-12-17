@@ -35,6 +35,10 @@ import net.kyori.adventure.nbt.CompoundBinaryTag
  *
  * `RegistrySyncPacket` 是 Velocity 里的原始字节透传包（DeferredByteBufHolder），直接复用其
  * 在 StateRegistry.CONFIG 里注册的包 id（1.20.2 ~ 1.20.4 为 0x05，1.20.5+ 为 0x07）。
+ *
+ * @HZL-COMPAT[26.4]
+ * 升级版本时核对 Velocity `StateRegistry.CONFIG` 的包 id（KnownPacks 26.3+ 为 0x0F）、
+ * registry data 的字段格式及 NBT 编码版本。
  */
 object ConfigPackets {
 
@@ -43,6 +47,8 @@ object ConfigPackets {
      */
     fun knownPacks(version: ProtocolVersion): ByteBuf {
         val buf = Unpooled.buffer()
+        // 26.3 起 KnownPacks 的 id 为 0x0F；26.4 的 CONFIG 包表未变，沿用。
+        // 版本升级时必须核对 Velocity StateRegistry 的 CONFIG 映射。
         val id = if (version.protocol >= ProtocolVersions.P_26_3) 0x0F else 0x0E
         ProtocolUtils.writeVarInt(buf, id)
         ProtocolUtils.writeVarInt(buf, 1)
