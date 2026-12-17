@@ -35,7 +35,7 @@ import java.util.concurrent.ThreadLocalRandom
 /**
  * play 阶段：把玩家放进一个全空的虚空世界并保持连接。
  *
- * 与 NanoLimbo 一致，1.20.2 只发基础包（无 chunk），1.20.3+ 额外下发
+ * 发送策略：1.20.2 只发基础包（无 chunk），1.20.3+ 额外下发
  * start_waiting_for_chunks + 3x3 空 chunk。
  */
 class PlayHandler(

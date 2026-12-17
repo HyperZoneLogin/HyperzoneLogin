@@ -24,10 +24,7 @@ package icu.h2l.login.backend.hzlimbo.protocol
 /**
  * 1.20.2+ 相关协议版本号常量，以及 codec/tags 资源文件的分组键。
  *
- * 这里刻意按「协议号」而不是 `ProtocolVersion` 枚举名做比较：Mojang 的版本号（如 1.21.8）与
- * NanoLimbo 的命名（1.21.7）存在错位，直接比较协议号最不容易出错。
- *
- * 数据来源：NanoLimbo `Version` 枚举与 `DimensionRegistry.getRegistryByVersion()`。
+ * 这里刻意按「协议号」而不是 `ProtocolVersion` 枚举名做比较，直接比较协议号最不容易出错。
  */
 object ProtocolVersions {
 

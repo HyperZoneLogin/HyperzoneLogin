@@ -34,7 +34,7 @@ import net.kyori.adventure.nbt.LongArrayBinaryTag
  *
  * 这些包以「原始字节（packet id + payload）」形式直接写入连接，绕过 [com.velocitypowered.proxy.protocol.netty.MinecraftEncoder]
  * 的包 id 映射（它对非 [com.velocitypowered.proxy.protocol.MinecraftPacket] 的 [ByteBuf] 直接透传），
- * 再由帧编码器补齐长度前缀。编码格式与包 id 映射均来自 NanoLimbo（已支持 1.20.2 ~ 26.3）。
+ * 再由帧编码器补齐长度前缀。当前编码格式与包 id 映射覆盖 1.20.2 ~ 26.3。
  */
 object PlayPackets {
 
