@@ -23,6 +23,7 @@ package icu.h2l.login.vServer.outpre.handler.bridge
 
 import com.velocitypowered.api.network.ProtocolVersion
 import com.velocitypowered.proxy.VelocityServer
+import com.velocitypowered.proxy.connection.MinecraftConnection
 import com.velocitypowered.proxy.connection.MinecraftSessionHandler
 import com.velocitypowered.proxy.connection.client.ClientConfigSessionHandler
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
@@ -209,11 +210,34 @@ open class OutPreClientBridgeSessionHandlerLogic(
             connection.close(true)
             return
         }
-        connection.write(StartUpdatePacket.INSTANCE)
+        val writeFuture = connection.write(StartUpdatePacket.INSTANCE) ?: return
+        if (writeFuture.isDone && !writeFuture.isSuccess) {
+            reportStartUpdateWriteFailure(connection, writeFuture.cause())
+            return
+        }
         connection.pendingConfigurationSwitch = true
+        // 注意：这里只切出站 encoder，不能提前把入站 decoder 切到 CONFIG。
+        // 客户端收到 StartConfiguration 后仍在 PLAY 状态回复 ServerboundConfigurationAcknowledged
+        // （Velocity 在 PLAY serverbound 注册表中将其映射为 FinishedUpdatePacket），
+        // 若提前切到 CONFIG，该确认包会按 CONFIG id 解码而失败；入站 decoder 在收到确认后
+        // 由 setActiveSessionHandler(CONFIG, ...) 统一切换，与官方 switchToConfigState 一致。
         encoder.setState(StateRegistry.CONFIG)
         VelocityConfigSwitchCompatibilityProvider.current.installConfigurationSwitchQueueHandlers(connection)
         connection.flush()
+        writeFuture.addListener { future ->
+            if (!future.isSuccess) {
+                reportStartUpdateWriteFailure(connection, future.cause())
+            }
+        }
+    }
+
+    private fun reportStartUpdateWriteFailure(connection: MinecraftConnection, cause: Throwable?) {
+        logger.error(
+            "Failed to send StartConfiguration to {}: {}",
+            player.username,
+            cause?.message ?: cause,
+        )
+        connection.close(true)
     }
 
     // ---- 延迟 brand 处理 ----

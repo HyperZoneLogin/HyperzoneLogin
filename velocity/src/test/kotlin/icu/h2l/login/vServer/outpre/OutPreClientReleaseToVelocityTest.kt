@@ -43,6 +43,7 @@ import io.mockk.verify
 import io.mockk.verifyOrder
 import io.netty.buffer.ByteBuf
 import io.netty.channel.Channel
+import io.netty.channel.ChannelFuture
 import io.netty.channel.ChannelPipeline
 import io.netty.channel.EventLoop
 import io.netty.channel.embedded.EmbeddedChannel
@@ -114,6 +115,28 @@ class OutPreClientReleaseToVelocityTest {
         assertFalse(fixture.connection.pendingConfigurationSwitch)
         verify {
             fixture.connection.setActiveSessionHandler(StateRegistry.CONFIG, any())
+        }
+    }
+
+    @Test
+    fun `failed StartConfiguration write closes connection instead of arming config switch`() {
+        val fixture = createFixture(configMode = false, awaitingBridgeConfigAck = false)
+        val failedFuture = mockk<ChannelFuture>(relaxed = true)
+        every { failedFuture.isDone } returns true
+        every { failedFuture.isSuccess } returns false
+        every { failedFuture.cause() } returns IllegalStateException("write failed")
+        every { fixture.connection.write(any()) } returns failedFuture
+
+        var released = false
+        fixture.handler.releaseToVelocity(fixture.server) { released = true }
+
+        assertFalse(released)
+        assertFalse(fixture.connection.pendingConfigurationSwitch)
+        verify(exactly = 0) {
+            fixture.encoder.setState(any())
+        }
+        verify {
+            fixture.connection.close(true)
         }
     }
 
@@ -236,6 +259,9 @@ class OutPreClientReleaseToVelocityTest {
         val channel = mockk<Channel>(relaxed = true)
         val pipeline = mockk<ChannelPipeline>(relaxed = true)
         val encoder = mockk<MinecraftEncoder>(relaxed = true)
+        val writeFuture = mockk<ChannelFuture>(relaxed = true)
+        every { writeFuture.isDone } returns false
+        every { connection.write(any()) } returns writeFuture
         every { connection.channel } returns channel
         every { connection.isClosed } returns false
         every { connection.eventLoop() } returns eventLoop
