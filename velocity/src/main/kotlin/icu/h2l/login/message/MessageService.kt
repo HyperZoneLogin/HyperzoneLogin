@@ -66,6 +66,77 @@ class MessageService(
         load(config)
     }
 
+    /**
+     * 将 jar 内置语言文件中的缺失 key 补齐到磁盘语言文件（保留已有自定义值），并重新加载内存节点。
+     * 返回实际创建或更新的语言文件数量。
+     */
+    fun regenerateBundledLocales(): Int {
+        ensureMessageDirectory()
+        var updatedCount = 0
+        for (localeKey in BUNDLED_LOCALES) {
+            val target = dataDirectory.resolve(MESSAGES_DIRECTORY).resolve("$localeKey.conf")
+            val resourcePath = "$MESSAGES_DIRECTORY/$localeKey.conf"
+            if (Files.notExists(target)) {
+                val resource = javaClass.classLoader.getResourceAsStream(resourcePath)
+                if (resource == null) {
+                    logger.warn("Bundled locale resource '{}' was not found", resourcePath)
+                    continue
+                }
+                resource.use { input ->
+                    Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING)
+                }
+                updatedCount += 1
+                continue
+            }
+
+            val bundledNode = loadBundledLocaleNode(resourcePath) ?: continue
+            val loader = HoconConfigurationLoader.builder().path(target).build()
+            val existingNode = runCatching { loader.load() }.getOrElse { throwable ->
+                logger.error("Failed to load message locale {} from {}", localeKey, target, throwable)
+                continue
+            }
+            if (mergeMissingKeys(existingNode, bundledNode)) {
+                loader.save(existingNode)
+                updatedCount += 1
+            }
+        }
+        reload()
+        return updatedCount
+    }
+
+    private fun loadBundledLocaleNode(resourcePath: String): ConfigurationNode? {
+        val stream = javaClass.classLoader.getResourceAsStream(resourcePath)
+        if (stream == null) {
+            logger.warn("Bundled locale resource '{}' was not found", resourcePath)
+            return null
+        }
+        return stream.bufferedReader(Charsets.UTF_8).use { reader ->
+            HoconConfigurationLoader.builder()
+                .source { reader }
+                .build()
+                .load()
+        }
+    }
+
+    private fun mergeMissingKeys(target: ConfigurationNode, source: ConfigurationNode): Boolean {
+        if (!source.isMap) {
+            return if (target.virtual()) {
+                target.set(source.raw())
+                true
+            } else {
+                false
+            }
+        }
+        var changed = false
+        for ((key, child) in source.childrenMap()) {
+            val targetChild = target.node(key)
+            if (mergeMissingKeys(targetChild, child)) {
+                changed = true
+            }
+        }
+        return changed
+    }
+
     fun send(source: CommandSource, key: String, vararg placeholders: HyperZoneMessagePlaceholder) {
         source.sendMessage(render(source, key, *placeholders))
     }

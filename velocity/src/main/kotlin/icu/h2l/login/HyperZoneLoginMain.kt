@@ -25,6 +25,7 @@ package icu.h2l.login
 // and will register themselves with the main plugin at runtime. Do not import them here.
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent
 import com.velocitypowered.api.proxy.ProxyServer
+import com.velocitypowered.proxy.VelocityServer
 import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.command.HyperChatCommandManager
 import icu.h2l.api.command.HyperChatCommandRegistration
@@ -46,6 +47,7 @@ import icu.h2l.login.command.BindCodeCommandRegistrar
 import icu.h2l.login.command.HyperZoneLoginCommand
 import icu.h2l.login.command.RenameCommand
 import icu.h2l.login.command.UnbindCommand
+import icu.h2l.login.compat.VelocityLoginCompatibilityProvider
 import icu.h2l.login.config.*
 import icu.h2l.login.database.DatabaseConfig
 import icu.h2l.login.database.helper.BindingCodeDatabaseHelper
@@ -258,6 +260,9 @@ class HyperZoneLoginMain(
         syncSlowTestCommands()
 
 //        网络注入：核心基础设施，直接加载，不走子模块系统
+        val velocityServer = proxy as? VelocityServer
+            ?: throw IllegalStateException("HyperZoneLogin requires VelocityServer, got ${proxy.javaClass.name}")
+        VelocityLoginCompatibilityProvider.verify(velocityServer)
         VelocityNetworkModule.install(plugin)
 
 //        最后加载嵌入式子模块

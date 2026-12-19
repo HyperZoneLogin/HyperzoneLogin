@@ -374,7 +374,7 @@ if (existing == null) {
   - `velocity/.../inject/network/netty/HZLServerChannelInitializer.kt`、`HZLChannelInitializer.kt`（pipeline 注入）
   - `velocity/.../vServer/outpre/handler/OutPreAuthSessionHandler.kt`（LoginSuccess / 压缩时序）
   - `velocity/.../reflect/VelocityInternalAccess.kt`（Velocity 内部反射）
-  - `velocity/.../compat/VelocityLoginCompatibility.kt`（官方/CTD 兼容差异）
+  - `velocity/.../compat/VelocityLoginCompatibility.kt`、`VelocityLoginCompatibilityProvider.kt`（官方/CTD 运行时自动探测与校验）
   - `velocity/.../inject/network/netty/replacer/ServerLoginSuccessPacketReplacer.kt`
   - `api/.../event/connection/OpenStartAuthEvent.kt`（serverId 语义）
   - `subplugin/backend-hzlimbo/.../protocol/ProtocolVersions.kt`、`PlayPackets.kt`、`ConfigPackets.kt`
@@ -391,7 +391,7 @@ if (existing == null) {
    - `git log v<旧>..v<新>`
    - `git diff v<旧>..v<新> -- proxy/src/main/java/com/velocitypowered/proxy/connection proxy/src/main/java/com/velocitypowered/proxy/protocol api/src/main/java/com/velocitypowered/api`
    - 重点关注：登录/加密包、压缩与 ApplyOptions、LoginSuccess 字段、handshake 查询参数、协议包 id 重编号、新增/删除 packet 类、ConnectedPlayer/VelocityServer 字段与构造器、事件构造器/API 变更。
-4. 分别编译 official 与 CTD 两种变体（`-PvelocityCtd=true`），确认 `src/official` 与 `src/ctd` 的 compat provider 都适配。
+4. 分别编译 official 与 CTD 两种变体（`-PvelocityCtd=true`），确认统一后的 `VelocityLoginCompatibilityProvider` 在两套依赖下均通过编译与单测。
 
 ### 14.3 登录流程（最高优先级）
 
