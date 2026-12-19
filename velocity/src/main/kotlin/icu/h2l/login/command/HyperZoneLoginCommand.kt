@@ -167,7 +167,7 @@ class HyperZoneLoginCommand(
 
     private fun executeConfigRegenerate(sender: CommandSource): Int {
         val messages = HyperZoneLoginMain.getInstance().messageService
-        val count = HZLConfigRegistry.regenerateAll()
+        val count = HZLConfigRegistry.regenerateAll() + messages.regenerateBundledLocales()
         messages.send(sender, MessageKeys.HzlCommand.CONFIG_REGENERATED, HyperZoneMessagePlaceholder.text("count", count))
         return Command.SINGLE_SUCCESS
     }
