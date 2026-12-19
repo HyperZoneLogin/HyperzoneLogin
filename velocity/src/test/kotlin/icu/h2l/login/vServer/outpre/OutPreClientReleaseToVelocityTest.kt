@@ -69,12 +69,15 @@ class OutPreClientReleaseToVelocityTest {
         verifyOrder {
             fixture.connection.write(StartUpdatePacket.INSTANCE)
             fixture.encoder.setState(StateRegistry.CONFIG)
-            fixture.connection.addPlayPacketQueueOutboundHandler()
             fixture.connection.flush()
         }
 
         assertTrue(fixture.handler.handle(FinishedUpdatePacket.INSTANCE))
         assertTrue(released, "client ack must complete the release callback")
+        assertFalse(
+            fixture.connection.pendingConfigurationSwitch,
+            "pendingConfigurationSwitch must be cleared once the ack has been consumed",
+        )
         verify {
             fixture.connection.setActiveSessionHandler(StateRegistry.CONFIG, any())
         }
@@ -104,56 +107,85 @@ class OutPreClientReleaseToVelocityTest {
         verify {
             fixture.encoder.setState(StateRegistry.CONFIG)
         }
-        verify {
-            fixture.connection.addPlayPacketQueueOutboundHandler()
-        }
 
         // 客户端确认 StartConfiguration。
         assertTrue(fixture.handler.handle(FinishedUpdatePacket.INSTANCE))
         assertTrue(released)
+        assertFalse(fixture.connection.pendingConfigurationSwitch)
         verify {
             fixture.connection.setActiveSessionHandler(StateRegistry.CONFIG, any())
         }
     }
 
     @Test
-    fun `play packet written after start configuration is queued instead of leaking into config`() {
+    fun `production release path queues play packets until returning to play across supported versions`() {
+        for (version in listOf(
+            ProtocolVersion.MINECRAFT_26_2,
+            ProtocolVersion.MINECRAFT_26_3,
+            ProtocolVersion.MINECRAFT_26_4,
+        )) {
+            assertReleasePathQueuesPlayPackets(version)
+        }
+    }
+
+    private fun assertReleasePathQueuesPlayPackets(version: ProtocolVersion) {
         val channel = EmbeddedChannel()
         channel.pipeline().addLast(Connections.FRAME_ENCODER, MinecraftVarintLengthEncoder.INSTANCE)
         channel.pipeline().addLast(
             Connections.MINECRAFT_DECODER,
             MinecraftDecoder(ProtocolUtils.Direction.CLIENTBOUND),
         )
-        val encoder = MinecraftEncoder(ProtocolUtils.Direction.CLIENTBOUND)
-        channel.pipeline().addLast(Connections.MINECRAFT_ENCODER, encoder)
+        channel.pipeline().addLast(Connections.MINECRAFT_ENCODER, MinecraftEncoder(ProtocolUtils.Direction.CLIENTBOUND))
 
         val connection = MinecraftConnection(channel, mockk<VelocityServer>(relaxed = true))
-        connection.setProtocolVersion(ProtocolVersion.MINECRAFT_26_2)
+        connection.setProtocolVersion(version)
         connection.setState(StateRegistry.PLAY)
 
-        connection.write(StartUpdatePacket.INSTANCE)
-        connection.pendingConfigurationSwitch = true
-        encoder.setState(StateRegistry.CONFIG)
-        connection.addPlayPacketQueueOutboundHandler()
+        val player = mockk<ConnectedPlayer>(relaxed = true)
+        every { player.connection } returns connection
+        every { player.protocolVersion } returns version
 
-        // 模拟 /login 成功后在切换窗口内异步发送的 SystemChat（26.2 PLAY id = 0x79 / 121）。
+        val bridge = mockk<OutPreBackendBridge>(relaxed = true)
+        every { bridge.isAwaitingClientConfigurationAck() } returns false
+
+        val handler = OutPreClientBridgeSessionHandler(player, bridge, configMode = false)
+        var released = false
+        handler.releaseToVelocity(mockk<VelocityServer>(relaxed = true)) { released = true }
+        channel.runPendingTasks()
+
+        assertFalse(released)
+        assertTrue(connection.pendingConfigurationSwitch)
+
+        val playRegistry = StateRegistry.PLAY.getProtocolRegistry(ProtocolUtils.Direction.CLIENTBOUND, version)
+        val startUpdateId = playRegistry.getPacketId(StartUpdatePacket.INSTANCE)
         val chat = SystemChatPacket(
-            ComponentHolder(ProtocolVersion.MINECRAFT_26_2, Component.text("login success")),
+            ComponentHolder(version, Component.text("login success")),
             ChatType.SYSTEM,
         )
+        val systemChatId = playRegistry.getPacketId(chat)
+        if (version == ProtocolVersion.MINECRAFT_26_2) {
+            assertEquals(121, systemChatId, "26.2 SystemChat is the id 121 reported in issue #57")
+        }
+
+        assertEquals(
+            listOf(startUpdateId),
+            drainFramePacketIds(channel),
+            "only StartConfiguration may be emitted before config completes ($version)",
+        )
+        // 模拟 /login 成功后在切换窗口内异步发送的 SystemChat。
         connection.write(chat)
         assertEquals(
-            listOf(0x76),
+            emptyList<Int>(),
             drainFramePacketIds(channel),
-            "only StartConfiguration (26.2 id 0x76) may be emitted before config completes",
+            "PLAY packet written during switch must be queued, not leaked into CONFIG ($version)",
         )
 
-        // 配置完成回到 PLAY 后再冲刷缓存的 PLAY 包；此时 SystemChat 才会以 0x79 发出。
+        // 配置完成回到 PLAY 后再冲刷缓存的 PLAY 包。
         connection.setState(StateRegistry.PLAY)
         assertEquals(
-            listOf(0x79),
+            listOf(systemChatId),
             drainFramePacketIds(channel),
-            "queued SystemChat must be flushed with PLAY id 0x79 after returning to PLAY",
+            "queued SystemChat must be flushed with PLAY id after returning to PLAY ($version)",
         )
         assertNull(channel.readOutbound())
         channel.finishAndReleaseAll()
@@ -205,6 +237,7 @@ class OutPreClientReleaseToVelocityTest {
         val pipeline = mockk<ChannelPipeline>(relaxed = true)
         val encoder = mockk<MinecraftEncoder>(relaxed = true)
         every { connection.channel } returns channel
+        every { connection.isClosed } returns false
         every { connection.eventLoop() } returns eventLoop
         every { channel.pipeline() } returns pipeline
         every { pipeline.get(MinecraftEncoder::class.java) } returns encoder
