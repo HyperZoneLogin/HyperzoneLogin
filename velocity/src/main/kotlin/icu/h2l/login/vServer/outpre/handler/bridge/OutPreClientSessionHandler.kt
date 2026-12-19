@@ -42,6 +42,7 @@ import com.velocitypowered.proxy.protocol.packet.config.CodeOfConductAcceptPacke
 import com.velocitypowered.proxy.protocol.packet.config.FinishedUpdatePacket
 import com.velocitypowered.proxy.protocol.packet.config.KnownPacksPacket
 import com.velocitypowered.proxy.protocol.packet.config.StartUpdatePacket
+import com.velocitypowered.proxy.protocol.netty.MinecraftEncoder
 import com.velocitypowered.proxy.protocol.util.PluginMessageUtil
 import icu.h2l.login.inject.network.NettyReflectionHelper.reflectedTeardown
 import icu.h2l.login.manager.HyperChatCommandManagerImpl
@@ -49,6 +50,15 @@ import icu.h2l.login.vServer.outpre.OutPreBackendBridge
 import io.netty.buffer.ByteBuf
 import io.netty.buffer.Unpooled
 
+/**
+ * 等待区桥接的客户端会话处理器。
+ *
+ * @HZL-COMPAT[26.4]
+ * 放行回 Velocity 时，写出 StartConfiguration 后必须立刻把出站编码器切到 CONFIG 并挂载
+ * 出站 PLAY 包队列（对应 Velocity `ConnectedPlayer#switchToConfigState` 的时序）。
+ * 升级 Velocity 时必须核对 `pendingConfigurationSwitch` 与
+ * `addPlayPacketQueueOutboundHandler` 的语义是否保持不变。
+ */
 open class OutPreClientBridgeSessionHandlerLogic(
     protected val player: ConnectedPlayer,
     protected val bridge: OutPreBackendBridge,
@@ -142,9 +152,40 @@ open class OutPreClientBridgeSessionHandlerLogic(
                 )
                 onReleased()
             }
-            player.connection.write(StartUpdatePacket.INSTANCE)
-            player.connection.flush()
+            if (configMode) {
+                // 等待区桥接的 configuration 阶段尚未收到客户端确认。
+                // 此时服务端连接仍处于 CONFIG，立即写 StartUpdatePacket 会被出站队列缓存，
+                // 并在随后切换 PLAY 时与其它包一起冲刷，可能落在客户端进入 CONFIG 之后。
+                // 延后到 handle(FinishedUpdatePacket) 完成桥接配置切换、连接真正回到 PLAY
+                // 后再发送 StartUpdate 并立刻武装出站队列。
+                return@execute
+            }
+            sendStartUpdateAndArmConfigSwitch()
         }
+    }
+
+    /**
+     * 向客户端发送 StartConfiguration 并立刻切换到“配置中”的出站状态。
+     *
+     * 与 Velocity 的 `ConnectedPlayer.switchToConfigState` 保持一致：
+     * 客户端收到 StartConfiguration 后会立即把协议状态切换为 CONFIG。
+     * 在等待客户端确认（FinishedUpdate）的窗口内，服务端连接仍处于 PLAY 状态，
+     * 如果此时通过 `player.sendMessage` 等途径写出 PLAY 包（例如异步登录命令返回的
+     * SystemChat，26.2 协议包 id 为 0x79/121），客户端会以 CONFIG 状态解码该包并报
+     * "Received unknown packet id 121" 后断开（issue #57）。
+     *
+     * 因此写出 StartConfiguration 后必须立刻：
+     * 1. 标记 pendingConfigurationSwitch；
+     * 2. 把出站编码器切到 CONFIG；
+     * 3. 挂载出站 PLAY 包队列，把窗口内的 PLAY 包缓存到重新进入 PLAY 后再发送。
+     */
+    protected fun sendStartUpdateAndArmConfigSwitch() {
+        val connection = player.connection
+        connection.write(StartUpdatePacket.INSTANCE)
+        connection.pendingConfigurationSwitch = true
+        connection.channel.pipeline().get(MinecraftEncoder::class.java)?.setState(StateRegistry.CONFIG)
+        connection.addPlayPacketQueueOutboundHandler()
+        connection.flush()
     }
 
     // ---- 延迟 brand 处理 ----
@@ -292,6 +333,9 @@ class OutPreClientBridgeSessionHandler(
             configMode = false
             player.connection.setActiveSessionHandler(StateRegistry.PLAY, this)
             maybeSendWaitingAreaCommands(force = true)
+            if (releaseToVelocityInProgress && releaseToVelocityCallback != null) {
+                sendStartUpdateAndArmConfigSwitch()
+            }
             return true
         }
         queue.send(activeClientPhase()) { it.write(packet) }
