@@ -94,6 +94,16 @@ class OfflineHyperZoneCredentialTest {
 
         assertTrue(bindResult)
         assertEquals(userUUID, repository.getByName("alice_renamed")?.userUUID)
+        assertEquals("Alice_Renamed", repository.getByName("alice_renamed")?.originalName)
+    }
+
+    @Test
+    fun `bind stores registration name as display name`() {
+        assertTrue(credential.bind(userUUID))
+
+        val saved = repository.getByName("alice")
+        assertEquals(userUUID, saved?.userUUID)
+        assertEquals("Alice", saved?.originalName)
     }
 
     @Test

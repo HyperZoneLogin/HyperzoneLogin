@@ -136,6 +136,7 @@ class OfflineAuthServiceRegisterTest {
         assertEquals(OfflineAuthMessages.REGISTER_SUCCESS, result.message)
         assertNotNull(saved)
         assertEquals(PROFILE.id, saved!!.userUUID)
+        assertEquals(USERNAME, saved.originalName)
         assertEquals("sha256", saved.hashFormat)
         assertEquals(64, saved.passwordHash.length)
         assertNotEquals(VALID_PASSWORD, saved.passwordHash)
@@ -143,6 +144,7 @@ class OfflineAuthServiceRegisterTest {
             credentialFlow.submitCredential(hyperZonePlayer, match {
                 it.channelId == "offline" &&
                     it.credentialId == NORMALIZED_NAME &&
+                    it.getRegistrationName() == USERNAME &&
                     it.getBoundUserUUID() == PROFILE.id
             })
         }
@@ -192,6 +194,7 @@ class OfflineAuthServiceRegisterTest {
         assertTrue(result.success)
         assertEquals(OfflineAuthMessages.REGISTER_BOUND_SUCCESS, result.message)
         assertNotNull(saved)
+        assertEquals(USERNAME, saved!!.originalName)
         verify(exactly = 1) { userService.getAttachedUser(hyperZonePlayer) }
         verify(exactly = 0) { credentialFlow.overVerify(hyperZonePlayer) }
     }
@@ -212,6 +215,7 @@ class OfflineAuthServiceRegisterTest {
         insertProfile()
         repository.create(
             name = NORMALIZED_NAME,
+            originalName = USERNAME,
             passwordHash = "existing-hash",
             hashFormat = "sha256",
             userUUID = PROFILE.id
@@ -245,6 +249,7 @@ class OfflineAuthServiceRegisterTest {
         insertProfile()
         repository.create(
             name = NORMALIZED_NAME,
+            originalName = USERNAME,
             passwordHash = hashPassword(VALID_PASSWORD),
             hashFormat = "sha256",
             userUUID = PROFILE.id
@@ -262,10 +267,39 @@ class OfflineAuthServiceRegisterTest {
             credentialFlow.submitCredential(hyperZonePlayer, match {
                 it.channelId == "offline" &&
                     it.credentialId == NORMALIZED_NAME &&
+                    it.getRegistrationName() == USERNAME &&
                     it.getBoundUserUUID() == PROFILE.id
             })
         }
         verify(exactly = 1) { credentialFlow.overVerify(hyperZonePlayer) }
+    }
+
+    @Test
+    fun `login falls back to stored lowercase name when display name is missing`() {
+        insertProfile()
+        transaction(database) {
+            offlineAuthTable.insert {
+                it[name] = NORMALIZED_NAME
+                it[passwordHash] = hashPassword(VALID_PASSWORD)
+                it[hashFormat] = "sha256"
+                it[userUUID] = PROFILE.id
+            }
+        }
+
+        every { userService.getAttachedUser(hyperZonePlayer) } returns null
+
+        val result = service.login(player, VALID_PASSWORD)
+
+        assertTrue(result.success)
+        assertEquals(OfflineAuthMessages.LOGIN_SUCCESS, result.message)
+        verify(exactly = 1) {
+            credentialFlow.submitCredential(hyperZonePlayer, match {
+                it.channelId == "offline" &&
+                    it.credentialId == NORMALIZED_NAME &&
+                    it.getRegistrationName() == NORMALIZED_NAME &&
+                    it.getBoundUserUUID() == PROFILE.id
+            })
+        }
     }
 
     @Test
@@ -317,6 +351,7 @@ class OfflineAuthServiceRegisterTest {
         val savedAfterBind = repository.getByProfileId(PROFILE.id)
         assertNotNull(savedAfterBind)
         assertEquals(NORMALIZED_NAME, savedAfterBind!!.name)
+        assertEquals(USERNAME, savedAfterBind.originalName)
         assertEquals(PROFILE.id, savedAfterBind.userUUID)
     }
 

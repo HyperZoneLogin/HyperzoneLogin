@@ -28,6 +28,7 @@ import java.util.*
 data class OfflineAuthEntry(
     val id: Int,
     val name: String,
+    val originalName: String?,
     val passwordHash: String,
     val hashFormat: String,
     val userUUID: UUID,
@@ -43,7 +44,11 @@ data class OfflineAuthEntry(
     val sessionIssuedAt: Long?,
     val sessionExpiresAt: Long?,
     val totpSecret: String?
-)
+) {
+    fun getProfileName(): String {
+        return originalName ?: name
+    }
+}
 
 /**
  * 离线认证正式数据表。
@@ -56,6 +61,7 @@ data class OfflineAuthEntry(
 class OfflineAuthTable(prefix: String, userTable: UserTable) : Table("${prefix}offline_auth") {
     val id = integer("id").autoIncrement()
     val name = varchar("name", 32)
+    val originalName = varchar("original_name", 32).nullable()
     val passwordHash = varchar("password_hash", 255)
     val hashFormat = varchar("hash_format", 32)
     val userUUID = uuid("user_uuid").references(userTable.id)

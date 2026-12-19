@@ -39,15 +39,16 @@ class OfflineProfileLookupListener(
     @Subscribe
     fun onProfileChannelLookup(event: InGameProfileLookupEvent) {
         val entry = repository.getByProfileId(event.userUUID) ?: return
+        val profileName = entry.getProfileName()
         val resolvedUuid = if (AuthOfflineConfigLoader.getConfig().main.passOfflineUuidToProfileResolve) {
             ExtraUuidUtils.getNormalOfflineUUID(entry.name)
         } else {
-            userService.defaultGameUuid(entry.name)
+            userService.defaultGameUuid(profileName)
         }
         event.contribute(
             InGameProfileCandidate(
                 channel = "offline",
-                name = entry.name,
+                name = profileName,
                 uuid = resolvedUuid,
                 channelEntry = "",
                 channelAccountId = entry.name,

@@ -37,12 +37,13 @@ class OfflineAuthRepository(
     private val databaseManager: HyperZoneDatabaseManager,
     private val table: OfflineAuthTable
 ) {
-    fun create(name: String, passwordHash: String, hashFormat: String, userUUID: UUID, email: String? = null): Boolean {
+    fun create(name: String, originalName: String, passwordHash: String, hashFormat: String, userUUID: UUID, email: String? = null): Boolean {
         val normalizedName = name.lowercase()
         return try {
             databaseManager.executeTransaction {
                 table.insert {
                     it[this.name] = normalizedName
+                    it[this.originalName] = originalName
                     it[this.passwordHash] = passwordHash
                     it[this.hashFormat] = hashFormat
                     it[this.userUUID] = userUUID
@@ -333,6 +334,7 @@ class OfflineAuthRepository(
         return OfflineAuthEntry(
             id = row[table.id],
             name = row[table.name],
+            originalName = row[table.originalName],
             passwordHash = row[table.passwordHash],
             hashFormat = row[table.hashFormat],
             userUUID = row[table.userUUID],

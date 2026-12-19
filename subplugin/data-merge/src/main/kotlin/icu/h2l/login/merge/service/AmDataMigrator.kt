@@ -145,6 +145,7 @@ class AmDataMigrator(
                             } else {
                                 offlineAuthTable.update({ offlineAuthTable.userUUID eq resolvedUserId }) {
                                     it[name] = offlineAuthName
+                                    it[originalName] = profileName
                                     it[passwordHash] = passwordMeta.passwordHash
                                     it[hashFormat] = passwordMeta.hashFormat
                                 }
@@ -184,6 +185,7 @@ class AmDataMigrator(
 
                         offlineAuthTable.insert {
                             it[name] = offlineAuthName
+                            it[originalName] = profileName
                             it[passwordHash] = passwordMeta.passwordHash
                             it[hashFormat] = passwordMeta.hashFormat
                             it[userUUID] = resolvedUserId
