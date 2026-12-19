@@ -41,15 +41,6 @@ val velocityCtdBuild = providers.gradleProperty("velocityCtd")
     .get()
 val velocityApiDependency = if (velocityCtdBuild) libs.velocityCtdApi else libs.velocityApi
 val velocityProxyDependency = if (velocityCtdBuild) libs.velocityCtdProxy else libs.velocityProxy
-val velocityCompatibilitySourceDir = if (velocityCtdBuild) "src/ctd/kotlin" else "src/official/kotlin"
-
-kotlin {
-    sourceSets {
-        named("main") {
-            kotlin.srcDir(velocityCompatibilitySourceDir)
-        }
-    }
-}
 
 val embeddedModuleProjects = listOf(
     project(":subplugin:backend-hzlimbo"),

@@ -28,7 +28,9 @@ import com.velocitypowered.api.proxy.ServerConnection
 import com.velocitypowered.api.proxy.server.RegisteredServer
 import com.velocitypowered.api.proxy.server.ServerInfo
 import com.velocitypowered.proxy.connection.MinecraftConnection
+import com.velocitypowered.proxy.connection.backend.VelocityServerConnection
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
+import com.velocitypowered.proxy.server.VelocityRegisteredServer
 import icu.h2l.api.HyperZoneApi
 import icu.h2l.api.db.User
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
@@ -260,7 +262,7 @@ class UnAttachedPlayerListenerTest {
     private fun createSession(
         name: String,
         attached: Boolean,
-        currentServer: RegisteredServer? = null,
+        currentServer: VelocityRegisteredServer? = null,
         tracked: Boolean = true,
     ): TestSession {
         val channel = EmbeddedChannel()
@@ -270,7 +272,7 @@ class UnAttachedPlayerListenerTest {
         val player = mockk<ConnectedPlayer>(relaxed = true)
         every { player.connection } returns connection
         every { player.username } returns name
-        every { player.currentServer } returns Optional.ofNullable<ServerConnection>(currentServer?.let(::serverConnection))
+        every { player.currentServer } returns Optional.ofNullable(currentServer?.let(::serverConnection))
         every { player.disconnect(any()) } just runs
 
         val hyperZonePlayer = if (tracked) {
@@ -290,14 +292,14 @@ class UnAttachedPlayerListenerTest {
         return TestSession(channel, player, hyperZonePlayer).also(sessions::add)
     }
 
-    private fun registeredServer(name: String, port: Int): RegisteredServer {
-        val server = mockk<RegisteredServer>()
+    private fun registeredServer(name: String, port: Int): VelocityRegisteredServer {
+        val server = mockk<VelocityRegisteredServer>()
         every { server.serverInfo } returns ServerInfo(name, InetSocketAddress.createUnresolved("127.0.0.1", port))
         return server
     }
 
-    private fun serverConnection(server: RegisteredServer): ServerConnection {
-        val connection = mockk<ServerConnection>()
+    private fun serverConnection(server: VelocityRegisteredServer): VelocityServerConnection {
+        val connection = mockk<VelocityServerConnection>()
         every { connection.server } returns server
         every { connection.serverInfo } returns server.serverInfo
         return connection
