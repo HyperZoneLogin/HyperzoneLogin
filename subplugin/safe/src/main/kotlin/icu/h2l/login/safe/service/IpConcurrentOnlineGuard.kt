@@ -22,7 +22,6 @@
 package icu.h2l.login.safe.service
 
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 同 IP 同时在线会话限制。
@@ -34,8 +33,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * 设计约定：
  * - 槽位按 [channelId]（连接粒度）占用与释放，这样同一 IP 的多个连接可互相独立释放；
+ * - [tryReserve] 对同一 [channelId] 是幂等的：重复调用不会重复增加计数；
  * - [release] 是幂等的：对一个未占用的 [channelId] 调用不会造成重复释放；
- * - 计数用 [AtomicInteger] 保证跨事件循环线程的原子性；
+ * - 通过 [ConcurrentHashMap.compute] 原子维护每 IP 计数，避免自增与回零清理之间的竞态；
  * - [maxConcurrent] 为 0 表示不限制。
  */
 class IpConcurrentOnlineGuard(
@@ -46,27 +46,37 @@ class IpConcurrentOnlineGuard(
     private val reservationByChannel = ConcurrentHashMap<String, String>()
 
     /** 每个 IP 当前的并发槽位计数。 */
-    private val countByIp = ConcurrentHashMap<String, AtomicInteger>()
+    private val countByIp = ConcurrentHashMap<String, Int>()
 
     /**
      * 尝试为指定 IP 占用一个并发槽位。
      *
      * @param ip 玩家来源 IP
-     * @param channelId 当前连接的唯一标识（如 Netty channel id），用于断开时释放
+     * @param channelId 当前连接的唯一标识（如 Netty `channel.id().asLongText()`），用于断开时释放
      * @return 是否占用成功。`false` 表示该 IP 已达到 [maxConcurrent] 上限，连接应被拒绝。
      */
     fun tryReserve(ip: String, channelId: String): Boolean {
         if (!enabled || maxConcurrent <= 0) {
             return true
         }
-        val counter = countByIp.computeIfAbsent(ip) { AtomicInteger(0) }
-        // 原子地“加一后判断是否超限”；超限则回退本次加一，避免占用后又被拒绝导致计数泄漏。
-        val current = counter.incrementAndGet()
-        if (current > maxConcurrent) {
-            counter.decrementAndGet()
+        val existingIp = reservationByChannel.putIfAbsent(channelId, ip)
+        if (existingIp != null) {
+            return existingIp == ip
+        }
+        var reserved = false
+        countByIp.compute(ip) { _, current ->
+            val count = current ?: 0
+            if (count >= maxConcurrent) {
+                current
+            } else {
+                reserved = true
+                count + 1
+            }
+        }
+        if (!reserved) {
+            reservationByChannel.remove(channelId, ip)
             return false
         }
-        reservationByChannel[channelId] = ip
         return true
     }
 
@@ -80,14 +90,12 @@ class IpConcurrentOnlineGuard(
             return
         }
         val ip = reservationByChannel.remove(channelId) ?: return
-        val counter = countByIp[ip] ?: return
-        counter.decrementAndGet()
-        // 计数回零时清理，避免长期运行后内存中残留大量空键。
-        if (counter.get() <= 0) {
-            countByIp.remove(ip, counter)
+        countByIp.compute(ip) { _, current ->
+            val next = (current ?: 0) - 1
+            if (next <= 0) null else next
         }
     }
 
     /** 当前 IP 已占用的并发槽位数，供日志或监控使用。 */
-    fun currentCount(ip: String): Int = countByIp[ip]?.get() ?: 0
+    fun currentCount(ip: String): Int = countByIp[ip] ?: 0
 }
