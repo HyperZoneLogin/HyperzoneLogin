@@ -34,6 +34,9 @@ dependencies {
 
     testImplementation(platform(libs.junitBom))
     testImplementation(libs.junitJupiter)
+    testImplementation(project(":api"))
+    testImplementation(libs.velocityApi)
+    testImplementation(libs.nettyAll)
     testRuntimeOnly(libs.junitPlatformLauncher)
 }
 

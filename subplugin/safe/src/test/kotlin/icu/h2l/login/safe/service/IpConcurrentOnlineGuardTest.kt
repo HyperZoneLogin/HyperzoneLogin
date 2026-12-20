@@ -93,4 +93,19 @@ class IpConcurrentOnlineGuardTest {
         assertTrue(guard.tryReserve("1.2.3.4", "b"))
         assertTrue(guard.tryReserve("1.2.3.4", "c"))
     }
+
+    @Test
+    fun `duplicate reserve for same channel is idempotent`() {
+        val guard = IpConcurrentOnlineGuard(enabled = true, maxConcurrent = 1)
+
+        assertTrue(guard.tryReserve("1.2.3.4", "a"))
+        assertTrue(guard.tryReserve("1.2.3.4", "a"))
+        assertFalse(guard.tryReserve("1.2.3.4", "a".let { "b" }))
+        assertFalse(guard.tryReserve("5.6.7.8", "a"), "same channelId must not be reserved under a different IP")
+        assertEquals(1, guard.currentCount("1.2.3.4"))
+        assertEquals(0, guard.currentCount("5.6.7.8"))
+
+        guard.release("a")
+        assertEquals(0, guard.currentCount("1.2.3.4"))
+    }
 }

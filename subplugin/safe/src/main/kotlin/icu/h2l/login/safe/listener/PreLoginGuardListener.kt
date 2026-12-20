@@ -88,16 +88,22 @@ class PreLoginGuardListener(
         }
 
         // 同 IP 同时在线限额：在所有前置检查通过后才占用一个并发槽位。
-        // 槽位随连接断开（DisconnectEvent）释放，因此这里若拒绝则不会有残留计数。
-        if (!ipConcurrentGuard.tryReserve(event.playerIp, event.channel.id().asShortText())) {
+        // 绑定到 Netty channel.closeFuture() 确保登录前断连、认证失败或被其他监听器拒绝时都能释放；
+        // DisconnectEvent 保留作为幂等兜底。
+        val channelId = event.channel.id().asLongText()
+        if (!ipConcurrentGuard.tryReserve(event.playerIp, channelId)) {
             deny(event, SafeMessages.ipConcurrentLimitReached(config.ipLimit.max))
+            return
+        }
+        event.channel.closeFuture().addListener {
+            ipConcurrentGuard.release(channelId)
         }
     }
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
-        // 释放该连接在 ipConcurrentGuard 中占用的并发槽位。
-        runCatching { ipConcurrentGuard.release(event.player.getChannel().id().asShortText()) }
+        // 幂等兜底：释放该连接在 ipConcurrentGuard 中占用的并发槽位。
+        runCatching { ipConcurrentGuard.release(event.player.getChannel().id().asLongText()) }
     }
 
     private fun deny(event: OpenPreLoginEvent, message: net.kyori.adventure.text.Component) {
