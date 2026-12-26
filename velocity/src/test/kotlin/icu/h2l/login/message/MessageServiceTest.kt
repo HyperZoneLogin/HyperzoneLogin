@@ -21,12 +21,17 @@
 
 package icu.h2l.login.message
 
+import icu.h2l.login.config.CoreConfig
 import icu.h2l.login.config.MessagesConfig
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.spongepowered.configurate.hocon.HoconConfigurationLoader
+import util.MockStaticUtil
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,6 +39,12 @@ import java.nio.file.Path
 class MessageServiceTest {
     @TempDir
     lateinit var tempDir: Path
+
+    @BeforeEach
+    fun setUp() = MockStaticUtil.setCoreConfig(CoreConfig())
+
+    @AfterEach
+    fun tearDown() = MockStaticUtil.clear()
 
     @Test
     fun `normalizes short and hyphenated locale keys`() {
@@ -47,29 +58,89 @@ class MessageServiceTest {
     fun `copies bundled locale files on load`() {
         val service = newService()
 
-        service.load(MessagesConfig())
+        service.reload()
 
         assertTrue(Files.exists(tempDir.resolve("messages/en_us.conf")))
         assertTrue(Files.exists(tempDir.resolve("messages/zh_cn.conf")))
     }
 
     @Test
-    fun `falls back to english when configured locale misses a key`() {
+    fun `follows the current default locale without reloading`() {
+        writeMessage("zh_cn", "hzl { reloaded = \"zh-template\" }")
+        writeMessage("en_us", "hzl { reloaded = \"en-template\" }")
         val service = newService()
-        service.load(MessagesConfig())
+        service.reload()
+        assertEquals("zh-template", service.resolveTemplate(null, MessageKeys.HzlCommand.RELOADED))
 
-        Files.writeString(
-            tempDir.resolve("messages/zh_cn.conf"),
-            "common {}",
-            StandardCharsets.UTF_8
-        )
+        setDefaultLocale("en_us")
 
-        service.load(MessagesConfig())
+        assertEquals("en-template", service.resolveTemplate(null, MessageKeys.HzlCommand.RELOADED))
+    }
+
+    @Test
+    fun `falls back to english when a locale without bundled templates misses a key`() {
+        setDefaultLocale("fr_fr")
+        writeMessage("fr_fr", "common {}")
+        writeMessage("en_us", "common { only-player = \"en-fallback\" }")
+        val service = newService()
+        service.reload()
 
         assertEquals(
-            "<red>This command can only be used by players.</red>",
+            "en-fallback",
+            service.resolveTemplate("fr_fr", MessageKeys.Common.ONLY_PLAYER)
+        )
+    }
+
+    @Test
+    fun `missing keys fall back to the bundled templates of the same locale first`() {
+        writeMessage("zh_cn", "hzl { reloaded = \"自定义\" }")
+        writeMessage("en_us", "common { only-player = \"Custom\" }")
+        val service = newService()
+        service.reload()
+
+        assertEquals("自定义", service.resolveTemplate("zh_cn", MessageKeys.HzlCommand.RELOADED))
+        assertEquals(
+            bundledTemplate("zh_cn", MessageKeys.Common.ONLY_PLAYER),
             service.resolveTemplate("zh_cn", MessageKeys.Common.ONLY_PLAYER)
         )
+        assertEquals("Custom", service.resolveTemplate("en_us", MessageKeys.Common.ONLY_PLAYER))
+        assertEquals(
+            bundledTemplate("en_us", MessageKeys.HzlCommand.RELOADED),
+            service.resolveTemplate("en_us", MessageKeys.HzlCommand.RELOADED)
+        )
+    }
+
+    @Test
+    fun `bundled locales define every message key`() {
+        val keys = messageKeys(MessageKeys::class.java)
+        for (locale in listOf("en_us", "zh_cn")) {
+            val resource = javaClass.classLoader.getResource("messages/$locale.conf")
+            val node = HoconConfigurationLoader.builder().url(resource).build().load()
+            val missing = keys.filter { node.node(*it.split('.').toTypedArray()).string.isNullOrBlank() }
+            assertEquals(emptyList<String>(), missing, "内置 $locale 缺少文案")
+        }
+    }
+
+    private fun messageKeys(type: Class<*>): List<String> =
+        type.declaredFields.mapNotNull { it.get(null) as? String } + type.declaredClasses.flatMap(::messageKeys)
+
+    private fun writeMessage(locale: String, content: String) {
+        val directory = tempDir.resolve("messages")
+        Files.createDirectories(directory)
+        Files.writeString(directory.resolve("$locale.conf"), content, StandardCharsets.UTF_8)
+    }
+
+    private fun bundledTemplate(locale: String, key: String): String {
+        val resource = javaClass.classLoader.getResource("messages/$locale.conf")!!
+        val node = HoconConfigurationLoader.builder().url(resource).build().load()
+        return node.node(*key.split('.').toTypedArray()).string!!
+    }
+
+    private fun setDefaultLocale(locale: String) {
+        val messages = HoconConfigurationLoader.builder()
+            .buildAndLoadString("default-locale = $locale")
+            .get(MessagesConfig::class.java)!!
+        MockStaticUtil.setCoreConfig(CoreConfig(messages = messages))
     }
 
     private fun newService(): MessageService {

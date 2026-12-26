@@ -70,16 +70,13 @@ class MergeSubModule : HyperSubModule {
         val mergeDirectory = dataDirectory.resolve("data-merge")
         Files.createDirectories(mergeDirectory)
 
+        if (Files.notExists(mergeDirectory.resolve("multilogin.conf"))) {
+            warn { "首次创建 data-merge/multilogin.conf，请按需修改后再执行 /hzl-merge ml" }
+        }
         return ConfigLoader.loadConfig(
             dataDirectory = mergeDirectory,
             fileName = "multilogin.conf",
-            defaultProvider = { MergeMlConfig() },
-            postLoadHook = { _, loaded, firstCreation ->
-                if (firstCreation) {
-                    warn { "首次创建 data-merge/multilogin.conf，请按需修改后再执行 /hzl-merge ml" }
-                }
-                loaded
-            }
+            defaultProvider = { MergeMlConfig() }
         )
     }
 
@@ -87,16 +84,13 @@ class MergeSubModule : HyperSubModule {
         val mergeDirectory = dataDirectory.resolve("data-merge")
         Files.createDirectories(mergeDirectory)
 
+        if (Files.notExists(mergeDirectory.resolve("authme.conf"))) {
+            warn { "首次创建 data-merge/authme.conf，请按需修改后再执行 /hzl-merge am" }
+        }
         return ConfigLoader.loadConfig(
             dataDirectory = mergeDirectory,
             fileName = "authme.conf",
-            defaultProvider = { MergeAmConfig() },
-            postLoadHook = { _, loaded, firstCreation ->
-                if (firstCreation) {
-                    warn { "首次创建 data-merge/authme.conf，请按需修改后再执行 /hzl-merge am" }
-                }
-                loaded
-            }
+            defaultProvider = { MergeAmConfig() }
         )
     }
 }

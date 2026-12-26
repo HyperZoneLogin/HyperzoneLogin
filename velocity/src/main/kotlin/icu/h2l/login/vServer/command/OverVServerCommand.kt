@@ -71,7 +71,7 @@ class OverVServerCommand : HyperChatCommandExecutor {
     }
 
     override fun hasPermission(invocation: HyperChatCommandInvocation): Boolean {
-        return true
+        return HyperZoneLoginMain.getCoreConfig().debug.slowTest.enabled
     }
 }
 

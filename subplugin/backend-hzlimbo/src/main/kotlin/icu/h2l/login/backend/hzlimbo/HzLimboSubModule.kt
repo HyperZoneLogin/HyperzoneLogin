@@ -89,13 +89,9 @@ class HzLimboSubModule : HyperSubModule {
     }
 
     private fun registerConfigAccess(api: HyperZoneApi) {
-        val access = object : HZLConfig<HzLimboConfig>(
-            api.dataDirectory,
-            HzLimboConfigLoader.FILE_NAME,
-            { HzLimboConfig() },
-        ) {}
+        val access = HZLConfig("backend-hzlimbo", api.dataDirectory) { HzLimboConfig() }
         access.reload()
-        HZLConfigRegistry.register("backend-hzlimbo", access)
+        HZLConfigRegistry.register(access)
     }
 
     private fun registerCommand(api: HyperZoneApi, server: HzLimboServer) {

@@ -23,6 +23,7 @@ package icu.h2l.login.chatsession.idtable
 
 import org.spongepowered.configurate.objectmapping.ConfigSerializable
 import org.spongepowered.configurate.objectmapping.meta.Comment
+import org.spongepowered.configurate.objectmapping.meta.Required
 
 /**
  * `CHAT_SESSION_UPDATE` 拦截助手（helper）的落盘配置。
@@ -57,9 +58,11 @@ data class ChatSessionPacketIdConfig(
     @ConfigSerializable
     data class PacketIdEntry(
         @Comment("config.chat-session.entry.from-protocol")
-        val fromProtocol: Int = 0,
+        @Required
+        val fromProtocol: Int,
 
         @Comment("config.chat-session.entry.packet-id")
-        val packetId: Int = 0,
+        @Required
+        val packetId: Int,
     )
 }

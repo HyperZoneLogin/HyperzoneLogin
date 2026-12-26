@@ -102,7 +102,6 @@ class EntryConfigManager(
                 dataDirectory = path.parent,
                 fileName = path.fileName.toString(),
                 defaultProvider = { throw IllegalStateException("无法解析配置文件: ${path.fileName}") },
-                forceSaveHook = { _, _ -> false }
             )
 
             val resolvedUrl = config.yggdrasil.url.trim()
@@ -205,13 +204,7 @@ class EntryConfigManager(
     }
 
     private fun createConfigFile(path: Path, config: EntryConfig) {
-        ConfigLoader.loadConfig(
-            dataDirectory = path.parent,
-            fileName = path.fileName.toString(),
-            defaultProvider = { config },
-            postLoadHook = { _, _, _ -> config },
-            forceSaveHook = { _, _ -> true }
-        )
+        ConfigLoader.saveConfig(path, config)
     }
 
 
