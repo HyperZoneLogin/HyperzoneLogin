@@ -97,26 +97,17 @@ object ChatSessionPacketIdTable {
     fun load(directory: Path) {
         dataDirectory = directory
         val loaded = runCatching {
-            ConfigLoader.loadConfig<ChatSessionPacketIdConfig>(
+            ConfigLoader.loadConfig(
                 dataDirectory = directory,
                 fileName = CONFIG_FILE_NAME,
                 defaultProvider = { ChatSessionPacketIdConfig(packetIds = defaultEntries()) },
-                postLoadHook = { _, current, firstCreation ->
-                    // 首次创建（或旧文件缺少表项）时用内置默认表播种，
-                    // 保证服主拿到的文件是一份可读可编辑的完整表，而非空表。
-                    if (firstCreation || current.packetIds.isEmpty()) {
-                        current.copy(packetIds = defaultEntries())
-                    } else {
-                        current
-                    }
-                },
-                forceSaveHook = { _, firstCreation -> firstCreation },
             )
-        }.onFailure { throwable ->
+        }.getOrElse { throwable ->
             warn { "[ChatSessionIdTable] 读取 $CONFIG_FILE_NAME 失败，回退到内置默认表：${throwable.message}" }
-        }.getOrNull()
+            ChatSessionPacketIdConfig()
+        }
 
-        config = loaded ?: ChatSessionPacketIdConfig(packetIds = defaultEntries())
+        config = if (loaded.packetIds.isEmpty()) loaded.copy(packetIds = defaultEntries()) else loaded
         rebuildIndex()
     }
 
@@ -264,13 +255,7 @@ object ChatSessionPacketIdTable {
 
     /** 借助 ConfigLoader 的保存路径落盘（与本项目其他运行时配置写法一致）。 */
     private fun saveToDisk(directory: Path, snapshot: ChatSessionPacketIdConfig) {
-        ConfigLoader.loadConfig<ChatSessionPacketIdConfig>(
-            dataDirectory = directory,
-            fileName = CONFIG_FILE_NAME,
-            defaultProvider = { snapshot },
-            postLoadHook = { _, _, _ -> snapshot },
-            forceSaveHook = { _, _ -> true },
-        )
+        ConfigLoader.saveConfig(directory.resolve(CONFIG_FILE_NAME), snapshot)
     }
 
     /** `CHAT_SESSION_UPDATE` 首次出现的协议号（Minecraft 1.19.3）。 */

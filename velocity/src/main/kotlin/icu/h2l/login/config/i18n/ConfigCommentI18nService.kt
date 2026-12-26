@@ -47,9 +47,9 @@ class ConfigCommentI18nService(
     dataDirectory: Path,
     private val logger: ComponentLogger,
     /**
-     * 覆盖语言（来自 defaultLocale 配置），null 时自动检测 JVM 区域。
+     * 默认语言，每次翻译时读取。
      */
-    private val defaultLocaleOverride: String? = null,
+    private val defaultLocale: () -> String,
 ) : ConfigCommentTranslator {
 
     private val configCommentsDirectory = dataDirectory.resolve(RESOURCE_DIR)
@@ -58,7 +58,6 @@ class ConfigCommentI18nService(
     private var localeNodes: Map<String, List<ConfigurationNode>> = emptyMap()
 
     init {
-        copyBundledLocalesIfMissing()
         reload()
     }
 
@@ -66,6 +65,7 @@ class ConfigCommentI18nService(
      * 重新扫描配置目录中的翻译资源。
      */
     override fun reload() {
+        copyBundledLocalesIfMissing()
         localeNodes = loadLocaleNodes()
     }
 
@@ -89,7 +89,7 @@ class ConfigCommentI18nService(
 
     private fun buildLocaleCandidates(): List<String> {
         val result = LinkedHashSet<String>()
-        defaultLocaleOverride?.let { normalizeLocale(it)?.let(result::add) }
+        normalizeLocale(defaultLocale())?.let(result::add)
         normalizeLocale(Locale.getDefault().toLanguageTag())?.let(result::add)
         normalizeLocale(Locale.getDefault().language)?.let(result::add)
         result += DEFAULT_LOCALE

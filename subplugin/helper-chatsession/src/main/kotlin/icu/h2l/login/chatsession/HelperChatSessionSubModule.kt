@@ -49,10 +49,8 @@ class HelperChatSessionSubModule : HyperSubModule {
         ChatSessionPacketIdTable.load(dataDirectory)
 
         // 注册跨模块配置访问，供其他模块通过 Comment id 读取本模块开关。
-        val configAccess = object : HZLConfig<ChatSessionPacketIdConfig>(
-            dataDirectory, "helper-chatsession.conf", { ChatSessionPacketIdConfig() }
-        ) {}
-        HZLConfigRegistry.register("helper-chatsession", configAccess)
+        val configAccess = HZLConfig("helper-chatsession", dataDirectory) { ChatSessionPacketIdConfig() }
+        HZLConfigRegistry.register(configAccess)
         configAccess.reload()
 
         api.net.backendChannelHandlers.register("h2l_chat_session_killer") { channel ->

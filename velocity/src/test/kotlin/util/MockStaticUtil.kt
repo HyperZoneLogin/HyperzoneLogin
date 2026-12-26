@@ -23,18 +23,21 @@ package util
 
 import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.config.CoreConfig
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 
 internal object MockStaticUtil {
     private val instanceField = staticField("instance")
-    private val coreConfigField = staticField("coreConfig")
 
     fun setCoreConfig(value: CoreConfig) {
-        coreConfigField.set(null, value)
+        mockkObject(HyperZoneLoginMain.Companion)
+        every { HyperZoneLoginMain.getCoreConfig() } returns value
     }
 
     fun clear() {
+        unmockkObject(HyperZoneLoginMain.Companion)
         instanceField.set(null, null)
-        coreConfigField.set(null, null)
     }
 
     private fun staticField(name: String) = HyperZoneLoginMain::class.java.getDeclaredField(name).apply {

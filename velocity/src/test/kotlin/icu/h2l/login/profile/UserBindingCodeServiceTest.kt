@@ -33,7 +33,7 @@ import icu.h2l.api.util.IPropertiesHolder
 import icu.h2l.api.util.PropertiesHolder
 import icu.h2l.login.HyperZoneLoginMain
 import util.MockStaticUtil
-import icu.h2l.login.config.MessagesConfig
+import icu.h2l.login.config.CoreConfig
 import icu.h2l.login.database.helper.BindingCodeStore
 import icu.h2l.login.manager.LoginManager
 import icu.h2l.login.message.MessageService
@@ -67,7 +67,8 @@ class UserBindingCodeServiceTest {
             dataDirectory = dataDirectory,
             plugin = mockk<HyperZoneApi>(relaxed = true),
         )
-        main.messageService = MessageService(dataDirectory, logger).also { it.load(MessagesConfig()) }
+        MockStaticUtil.setCoreConfig(CoreConfig())
+        main.messageService = MessageService(dataDirectory, logger).also { it.reload() }
         repository = FakeBindingCodeStore()
         userService = FakeProfileService()
         hyperZonePlayer = FakeHyperZonePlayer()

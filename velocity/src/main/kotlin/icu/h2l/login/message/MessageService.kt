@@ -26,6 +26,7 @@ import com.velocitypowered.api.proxy.Player
 import icu.h2l.api.message.HyperZoneMessagePlaceholder
 import icu.h2l.api.message.HyperZoneMessageService
 import icu.h2l.api.player.HyperZonePlayer
+import icu.h2l.login.HyperZoneLoginMain
 import icu.h2l.login.config.MessagesConfig
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.logger.slf4j.ComponentLogger
@@ -48,22 +49,22 @@ class MessageService(
     private val miniMessage = MiniMessage.miniMessage()
     private val warnedMissingKeys = ConcurrentHashMap.newKeySet<String>()
 
-    @Volatile
-    private var config: MessagesConfig = MessagesConfig()
+    private val config: MessagesConfig
+        get() = HyperZoneLoginMain.getCoreConfig().messages
 
     @Volatile
     private var locales: Map<String, ConfigurationNode> = emptyMap()
 
-    fun load(config: MessagesConfig) {
-        this.config = config
+    /**
+     * Use bundled translation as fallback.
+     */
+    private val bundledLocales: Map<String, ConfigurationNode> by lazy { loadBundledLocaleNodes() }
+
+    override fun reload() {
         ensureMessageDirectory()
         copyBundledLocalesIfMissing()
         locales = loadLocaleNodes()
         warnedMissingKeys.clear()
-    }
-
-    override fun reload() {
-        load(config)
     }
 
     fun send(source: CommandSource, key: String, vararg placeholders: HyperZoneMessagePlaceholder) {
@@ -99,10 +100,13 @@ class MessageService(
         normalizeLocaleKey(config.fallbackLocale)?.let(candidates::add)
         candidates += DEFAULT_LOCALE
 
+        val sources = listOf(locales, bundledLocales)
         for (candidate in candidates) {
-            val template = findTemplate(candidate, key)
-            if (!template.isNullOrBlank()) {
-                return template
+            for (source in sources) {
+                val template = findTemplate(source, candidate, key)
+                if (!template.isNullOrBlank()) {
+                    return template
+                }
             }
         }
 
@@ -159,16 +163,11 @@ class MessageService(
         }
 
         val loaded = linkedMapOf<String, ConfigurationNode>()
-        val emptyNodeFactory = icu.h2l.api.util.ConfigLoader.loadConfig(
-            dataDirectory = localeDir,
-            fileName = ".dummy.conf",
-            defaultProvider = { HoconConfigurationLoader.builder().build() },
-            forceSaveHook = { _, _ -> false }
-        )
+        val emptyNodeFactory = HoconConfigurationLoader.builder().build()
         Files.walk(localeDir).use { paths ->
             paths
                 .filter { Files.isRegularFile(it) && it.extension.equals("conf", ignoreCase = true) }
-                .sorted(Comparator.comparing<Path, String> { it.toString() })
+                .sorted(Comparator.comparing { it.toString() })
                 .collect(Collectors.toList())
                 .forEach { path ->
                     val localeKey = normalizeLocaleKey(path.nameWithoutExtension) ?: return@forEach
@@ -183,6 +182,22 @@ class MessageService(
                         logger.error("Failed to load message locale {} from {}", localeKey, path, throwable)
                     }
                 }
+        }
+        return loaded
+    }
+
+    private fun loadBundledLocaleNodes(): Map<String, ConfigurationNode> {
+        val loaded = linkedMapOf<String, ConfigurationNode>()
+        for (localeKey in BUNDLED_LOCALES) {
+            val resourcePath = "$MESSAGES_DIRECTORY/$localeKey.conf"
+            val resource = javaClass.classLoader.getResource(resourcePath) ?: continue
+            runCatching {
+                HoconConfigurationLoader.builder().url(resource).build().load()
+            }.onSuccess { node ->
+                loaded[localeKey] = node
+            }.onFailure { throwable ->
+                logger.warn("Failed to load bundled message locale {}", resourcePath, throwable)
+            }
         }
         return loaded
     }
@@ -231,8 +246,8 @@ class MessageService(
         }
     }
 
-    private fun findTemplate(localeKey: String, key: String): String? {
-        val node = locales[localeKey] ?: return null
+    private fun findTemplate(source: Map<String, ConfigurationNode>, localeKey: String, key: String): String? {
+        val node = source[localeKey] ?: return null
         return node.node(*key.split('.').toTypedArray()).string
     }
 

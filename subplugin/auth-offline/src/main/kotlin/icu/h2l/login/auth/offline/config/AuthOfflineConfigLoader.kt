@@ -31,7 +31,6 @@ object AuthOfflineConfigLoader {
         config = ConfigLoader.loadConfig(
             dataDirectory = dataDirectory,
             fileName = "auth-offline.conf",
-            nodePath = emptyArray(),
             defaultProvider = { AuthOfflineConfig() }
         )
     }

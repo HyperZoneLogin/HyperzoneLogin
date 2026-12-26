@@ -22,7 +22,8 @@
 package icu.h2l.api.util
 
 import icu.h2l.api.log.HyperZoneLogApi
-import icu.h2l.api.log.HyperZoneLogger
+import icu.h2l.api.testutil.NoopLogger
+import icu.h2l.api.testutil.RecordingLogger
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -61,27 +62,17 @@ class ConfigMismatchTest {
     @TempDir
     lateinit var tempDir: Path
 
-    private val warns = mutableListOf<String>()
+    private val logger = RecordingLogger()
 
     @BeforeEach
     fun setUp() {
-        warns.clear()
-        HyperZoneLogApi.registerLogger(object : HyperZoneLogger {
-            override fun info(message: String) = Unit
-            override fun debug(message: String) = Unit
-            override fun warn(message: String) { warns.add(message) }
-            override fun error(message: String, throwable: Throwable?) = Unit
-        })
+        logger.warns.clear()
+        HyperZoneLogApi.registerLogger(logger)
     }
 
     @AfterEach
     fun tearDown() {
-        HyperZoneLogApi.registerLogger(object : HyperZoneLogger {
-            override fun info(message: String) = Unit
-            override fun debug(message: String) = Unit
-            override fun warn(message: String) = Unit
-            override fun error(message: String, throwable: Throwable?) = Unit
-        })
+        HyperZoneLogApi.registerLogger(NoopLogger)
     }
 
     @Test
@@ -94,7 +85,7 @@ class ConfigMismatchTest {
             defaultProvider = { ProbeConfig() },
         )
 
-        assertTrue(warns.any { it.contains("缺失键") && it.contains("b") }, "应当警告缺失的 b 键，实际警告: $warns")
+        assertTrue(logger.warns.any { it.contains("缺失键") && it.contains("b") }, "应当警告缺失的 b 键，实际警告: ${logger.warns}")
     }
 
     @Test
@@ -111,7 +102,7 @@ class ConfigMismatchTest {
             defaultProvider = { ProbeConfig() },
         )
 
-        assertTrue(warns.any { it.contains("多余键") && it.contains("obsolete") }, "应当警告多余的 obsolete 键，实际警告: $warns")
+        assertTrue(logger.warns.any { it.contains("多余键") && it.contains("obsolete") }, "应当警告多余的 obsolete 键，实际警告: ${logger.warns}")
     }
 
     @Test
@@ -128,7 +119,7 @@ class ConfigMismatchTest {
             defaultProvider = { ProbeConfig() },
         )
 
-        assertFalse(warns.any { it.contains("schema 不一致") }, "schema 一致时不应警告，实际警告: $warns")
+        assertFalse(logger.warns.any { it.contains("schema 不一致") }, "schema 一致时不应警告，实际警告: ${logger.warns}")
     }
 
     @Test
@@ -146,7 +137,7 @@ class ConfigMismatchTest {
             defaultProvider = { ProbeConfig() },
         )
 
-        val warn = warns.firstOrNull { it.contains("schema 不一致") } ?: error("应当警告，实际: $warns")
+        val warn = logger.warns.firstOrNull { it.contains("schema 不一致") } ?: error("应当警告，实际: ${logger.warns}")
         assertTrue(warn.contains("b"), "应报告顶层缺失键 b：$warn")
         assertTrue(warn.contains("nested.y"), "应报告嵌套缺失键 nested.y：$warn")
         assertTrue(warn.contains("nested.obsolete"), "应报告嵌套多余键 nested.obsolete：$warn")

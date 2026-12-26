@@ -34,6 +34,8 @@ import icu.h2l.login.manager.HyperZonePlayerManager
 import icu.h2l.login.message.MessageKeys
 import icu.h2l.login.player.VelocityHyperZonePlayer
 import icu.h2l.login.profile.UserBindingCodeService
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.HoverEvent
 import java.util.*
 
 class HyperZoneLoginCommand(
@@ -57,9 +59,9 @@ class HyperZoneLoginCommand(
                     BrigadierCommand.literalArgumentBuilder("config")
                         .requires { source -> source.hasPermission(ADMIN_PERMISSION) }
                         .then(
-                            BrigadierCommand.literalArgumentBuilder("regenerate")
+                            BrigadierCommand.literalArgumentBuilder("update")
                                 .executes { context ->
-                                    executeConfigRegenerate(context.source)
+                                    executeConfigUpdate(context.source)
                                 }
                         )
                 )
@@ -160,16 +162,61 @@ class HyperZoneLoginCommand(
 
     private fun executeReload(sender: CommandSource): Int {
         val main = HyperZoneLoginMain.getInstance()
-        main.reloadRuntimeConfigs()
-        main.messageService.send(sender, MessageKeys.HzlCommand.RELOADED)
-        return Command.SINGLE_SUCCESS
+        val result = main.reloadRuntimeConfigs()
+        val messages = main.messageService
+        if (result.failed.isEmpty()) {
+            messages.send(
+                sender,
+                MessageKeys.HzlCommand.RELOADED,
+                HyperZoneMessagePlaceholder.text("count", result.succeeded.size),
+            )
+        } else {
+            messages.send(
+                sender,
+                MessageKeys.HzlCommand.RELOAD_PARTIAL,
+                HyperZoneMessagePlaceholder.text("count", result.succeeded.size),
+                HyperZoneMessagePlaceholder.text("failed", result.failed.size),
+            )
+            sendConfigFailures(sender, result.failed)
+        }
+        return result.succeeded.size
     }
 
-    private fun executeConfigRegenerate(sender: CommandSource): Int {
+    private fun executeConfigUpdate(sender: CommandSource): Int {
         val messages = HyperZoneLoginMain.getInstance().messageService
-        val count = HZLConfigRegistry.regenerateAll()
-        messages.send(sender, MessageKeys.HzlCommand.CONFIG_REGENERATED, HyperZoneMessagePlaceholder.text("count", count))
-        return Command.SINGLE_SUCCESS
+        val result = HZLConfigRegistry.updateAll()
+        if (result.failed.isEmpty()) {
+            messages.send(
+                sender,
+                MessageKeys.HzlCommand.CONFIG_UPDATED,
+                HyperZoneMessagePlaceholder.text("count", result.succeeded.size),
+            )
+        } else {
+            messages.send(
+                sender,
+                MessageKeys.HzlCommand.CONFIG_UPDATE_PARTIAL,
+                HyperZoneMessagePlaceholder.text("count", result.succeeded.size),
+                HyperZoneMessagePlaceholder.text("failed", result.failed.size),
+            )
+            sendConfigFailures(sender, result.failed)
+        }
+        return result.succeeded.size
+    }
+
+    private fun sendConfigFailures(sender: CommandSource, failed: Map<String, Throwable>) {
+        val messages = HyperZoneLoginMain.getInstance().messageService
+        failed.toSortedMap().forEach { (id, throwable) ->
+            val reason = throwable.message ?: throwable.javaClass.simpleName
+            messages.send(
+                sender,
+                MessageKeys.HzlCommand.CONFIG_FAILURE,
+                HyperZoneMessagePlaceholder.text("id", id),
+                HyperZoneMessagePlaceholder.component(
+                    "reason",
+                    Component.text(reason).hoverEvent(HoverEvent.showText(Component.text(throwable.toString()))),
+                ),
+            )
+        }
     }
 
     private fun executeReAuth(sender: CommandSource): Int {

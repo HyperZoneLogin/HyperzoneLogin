@@ -21,51 +21,71 @@
 
 package icu.h2l.api.config
 
+import icu.h2l.api.log.warn
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * [HZLConfig] 的集中注册表。
  *
- * 上层把不同的配置注册到不同的名称下，之后即可通过
- * `HZLConfigRegistry.get(名称)?.get(Comment id)` 访问任意配置项。
+ * 配置以 [HZLConfig.id] 注册，之后可通过 `HZLConfigRegistry.get(configId)?.get(commentId)` 访问。
  */
 object HZLConfigRegistry {
 
     private val configs = ConcurrentHashMap<String, HZLConfig<*>>()
 
     /**
-     * 以 [name] 注册一个配置访问器。同名会覆盖旧实例。
+     * 注册一个配置。id 重复会覆盖旧实例。
      */
-    fun register(name: String, config: HZLConfig<*>) {
-        configs[name] = config
+    fun register(config: HZLConfig<*>) {
+        configs[config.id] = config
     }
 
     /**
-     * 注销指定名称的配置访问器。
+     * 注销指定 id 的配置。
      *
      * @return 被移除的实例；不存在则返回 null。
      */
-    fun unregister(name: String): HZLConfig<*>? = configs.remove(name)
+    fun unregister(id: String): HZLConfig<*>? = configs.remove(id)
 
     /**
-     * 按名称获取配置访问器；不存在返回 null。
+     * 按 id 获取配置；不存在返回 null。
      */
-    fun get(name: String): HZLConfig<*>? = configs[name]
+    fun get(id: String): HZLConfig<*>? = configs[id]
 
     /**
      * 重新加载全部已注册配置。
+     *
+     * 单个配置加载失败时会保留原有值，不影响其他配置。
      */
-    fun reloadAll() {
-        configs.values.forEach { it.reload() }
+    fun reloadAll(): BatchResult = forEachConfig("重载") { it.reload() }
+
+    /**
+     * 更新全部已注册配置。参见 [HZLConfig.update]。
+     */
+    fun updateAll(): BatchResult = forEachConfig("更新") { it.update() }
+
+    private inline fun forEachConfig(action: String, block: (HZLConfig<*>) -> Unit): BatchResult {
+        val succeeded = mutableListOf<String>()
+        val failed = linkedMapOf<String, Throwable>()
+        configs.values.forEach { config ->
+            runCatching { block(config) }
+                .onSuccess { succeeded += config.id }
+                .onFailure { throwable ->
+                    failed[config.id] = throwable
+                    warn { "${action}配置 ${config.id} 失败：${throwable.message}" }
+                }
+        }
+        return BatchResult(succeeded, failed)
     }
 
     /**
-     * 一键重新生成全部已注册配置（保留旧值、删除多余键、补齐缺失默认值）。
+     * [reloadAll] / [updateAll] 的结果。
      *
-     * @return 重新生成的配置数量。
+     * @property succeeded 成功的配置 id
+     * @property failed 失败的配置 id 及其异常
      */
-    fun regenerateAll(): Int {
-        configs.values.forEach { it.regenerate() }
-        return configs.size
-    }
+    data class BatchResult(
+        val succeeded: List<String>,
+        val failed: Map<String, Throwable>,
+    )
 }

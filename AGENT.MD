@@ -164,13 +164,13 @@ HyperZoneLogin 的登录链路属于**严格状态机**，禁止使用会混淆�
 - 在模块注册阶段复制 bundled locale 到数据目录；
 - 禁止在监听器 / service 中长期保留玩家可见硬编码字符串。
 
-### 8.1.1 禁止消息 fallback
+### 8.1.1 禁止硬编码消息 fallback
 
 消息渲染**只允许**从消息服务读取真实资源，不允许在代码里再保存一份硬编码文案作为兜底：
 
 - 消息 helper 必须使用 `HyperZoneMessageServiceProvider.get()`，禁止 `getOrNull()`、`?.`、`?:` 或 `if (service != null)` 之类的降级分支；
 - 禁止 `render(key, fallback, ...)` 这种同时传 key 和 fallback 文案的设计；
-- 消息 key 缺失时，由消息服务统一向服务器后台输出警告，并渲染明确的缺失标记；不得静默替换成另一段硬编码文本；
+- 消息 key 缺失时，先回退到插件内置的同名 locale 资源（jar 内 `messages/`）；内置资源也缺失时，由消息服务统一向服务器后台输出警告，并渲染明确的缺失标记；不得在代码里用硬编码文本兜底；
 - 消息服务本身不可用时必须直接抛错，不允许返回空组件、默认文本或无操作结果；
 - 插件对外显示名称统一使用 `HyperZoneLogin`，禁止使用“玩家系统”“Player System”等旧称。
 

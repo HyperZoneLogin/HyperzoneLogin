@@ -39,7 +39,6 @@ import icu.h2l.api.profile.HyperZoneCredentialFlowProvider
 import icu.h2l.api.profile.CredentialChannelRegistryProvider
 import icu.h2l.api.profile.HyperZoneUserServiceProvider
 import icu.h2l.api.util.ConfigCommentTranslatorProvider
-import icu.h2l.api.util.ConfigLoader
 import icu.h2l.login.config.i18n.ConfigCommentI18nService
 import icu.h2l.api.vServer.HyperZoneVServerAdapter
 import icu.h2l.login.command.BindCodeCommandRegistrar
@@ -87,13 +86,6 @@ class HyperZoneLoginMain(
     val dataDirectory: Path,
     private val plugin: HyperZoneApi
 ) {
-    private val slowTestOverRegistration = HyperChatCommandRegistration(
-        name = "over",
-        executor = OverVServerCommand()
-    )
-    @Volatile
-    private var slowTestCommandRegistered = false
-
     var activeVServerAdapter: HyperZoneVServerAdapter? = null
     lateinit var databaseManager: icu.h2l.login.database.DatabaseManager
     lateinit var userService: VelocityHyperZoneUserService
@@ -104,9 +96,9 @@ class HyperZoneLoginMain(
     lateinit var messageService: MessageService
     lateinit var loginManager: LoginManager
 
-    /** 核心配置（`core.conf`）的跨模块访问器。 */
-    private val coreConfigAccess: HZLConfig<CoreConfig> by lazy {
-        object : HZLConfig<CoreConfig>(dataDirectory, "core.conf", { CoreConfig() }) {}
+    /** 核心配置（`core.conf`）。 */
+    private val coreConfig: HZLConfig<CoreConfig> by lazy {
+        HZLConfig("core", dataDirectory) { CoreConfig() }
     }
 
     val serverAdapter: HyperZoneVServerAdapter?
@@ -136,10 +128,9 @@ class HyperZoneLoginMain(
 
     companion object {
         private lateinit var instance: HyperZoneLoginMain
-        private lateinit var coreConfig: CoreConfig
 
         @JvmStatic
-        fun getCoreConfig(): CoreConfig = coreConfig
+        fun getCoreConfig(): CoreConfig = instance.coreConfig.get()
 
         @JvmStatic
         fun getInstance(): HyperZoneLoginMain = instance
@@ -163,12 +154,14 @@ class HyperZoneLoginMain(
             logger.error("================================================================")
             return
         }
-        // ── 第二步：根据 start.conf 中的 language 初始化配置注释 i18n 服务 ──────────
-        ConfigCommentTranslatorProvider.bind(ConfigCommentI18nService(dataDirectory, logger, startConfig.language))
+        // ── 第二步：初始化配置注释 i18n 服务，core.conf 加载前使用 start.conf 中的 language ──────────
+        ConfigCommentTranslatorProvider.bind(ConfigCommentI18nService(dataDirectory, logger) {
+            if (coreConfig.isLoaded()) coreConfig.get().messages.defaultLocale else startConfig.language
+        })
         loadCoreConfig()
         credentialChannelRegistry = CredentialChannelRegistryImpl()
         messageService = MessageService(dataDirectory, logger)
-        messageService.load(coreConfig.messages)
+        messageService.reload()
         HyperZoneMessageServiceProvider.bind(messageService)
         connectDatabase()
         val legacySchemaMigrator = LegacySchemaMigrator(databaseManager, databaseManager.tablePrefix)
@@ -205,16 +198,17 @@ class HyperZoneLoginMain(
 
         activeVServerAdapter = null
 
-        val configuredMode = normalizeVServerMode(coreConfig.vServer.mode)
-        val configuredFallback = coreConfig.vServer.backend.fallbackAuthServer.trim()
-        val configuredOutPreAuthAddress = coreConfig.vServer.outpre.resolveOutpreAuthAddress()
+        val config = coreConfig.get()
+        val configuredMode = normalizeVServerMode(config.vServer.mode)
+        val configuredFallback = config.vServer.backend.fallbackAuthServer.trim()
+        val configuredOutPreAuthAddress = config.vServer.outpre.resolveOutpreAuthAddress()
         if (configuredOutPreAuthAddress != null && configuredMode == "outpre") {
             val outPreAdapter = OutPreVServerAuth(server)
             activeVServerAdapter = outPreAdapter
             outPreAdapter.init(plugin)
             logger.info(
                 "Using outpre waiting-area adapter on direct auth endpoint '{}' ({})",
-                coreConfig.vServer.outpre.outpreAuthTargetLabel(),
+                config.vServer.outpre.outpreAuthTargetLabel(),
                 configuredOutPreAuthAddress,
             )
         } else if (configuredFallback.isNotBlank() && configuredMode == "backend") {
@@ -255,7 +249,12 @@ class HyperZoneLoginMain(
                 executor = UnbindCommand(UserUnbindService(userService, messageService)),
             )
         )
-        syncSlowTestCommands()
+        chatCommandManager.register(
+            HyperChatCommandRegistration(
+                name = "over",
+                executor = OverVServerCommand()
+            )
+        )
 
 //        网络注入：核心基础设施，直接加载，不走子模块系统
         VelocityNetworkModule.install(plugin)
@@ -297,23 +296,25 @@ class HyperZoneLoginMain(
 
     private fun registerConfiguredEmbeddedModules() {
         registerBackendHzlimboEmbeddedModule()
-        registerEmbeddedModule(EmbeddedModuleRegistry.authFloodgate, coreConfig.modules.authFloodgate)
-        registerEmbeddedModule(EmbeddedModuleRegistry.authOffline, coreConfig.modules.authOffline)
-        registerEmbeddedModule(EmbeddedModuleRegistry.authYggd, coreConfig.modules.authYggd)
-        registerEmbeddedModule(EmbeddedModuleRegistry.safe, coreConfig.modules.safe)
-        registerEmbeddedModule(EmbeddedModuleRegistry.profileSkin, coreConfig.modules.profileSkin)
-        registerEmbeddedModule(EmbeddedModuleRegistry.dataMerge, coreConfig.modules.dataMerge)
-        registerEmbeddedModule(EmbeddedModuleRegistry.helperChatSession, coreConfig.modules.helperChatSession)
+        val config = coreConfig.get()
+        registerEmbeddedModule(EmbeddedModuleRegistry.authFloodgate, config.modules.authFloodgate)
+        registerEmbeddedModule(EmbeddedModuleRegistry.authOffline, config.modules.authOffline)
+        registerEmbeddedModule(EmbeddedModuleRegistry.authYggd, config.modules.authYggd)
+        registerEmbeddedModule(EmbeddedModuleRegistry.safe, config.modules.safe)
+        registerEmbeddedModule(EmbeddedModuleRegistry.profileSkin, config.modules.profileSkin)
+        registerEmbeddedModule(EmbeddedModuleRegistry.dataMerge, config.modules.dataMerge)
+        registerEmbeddedModule(EmbeddedModuleRegistry.helperChatSession, config.modules.helperChatSession)
     }
 
     private fun registerBackendHzlimboEmbeddedModule() {
         val spec = EmbeddedModuleRegistry.backendHzlimbo
-        if (!coreConfig.modules.backendHzlimbo) {
+        val config = coreConfig.get()
+        if (!config.modules.backendHzlimbo) {
             registerEmbeddedModule(spec, false)
             return
         }
 
-        val configuredMode = normalizeVServerMode(coreConfig.vServer.mode)
+        val configuredMode = normalizeVServerMode(config.vServer.mode)
         if (configuredMode != "outpre") {
             logger.info("内置模块已禁用: ${spec.displayName} (vServer.mode=$configuredMode，仅 outpre 模式启用)")
             return
@@ -389,98 +390,69 @@ class HyperZoneLoginMain(
         logger.warn("========================================")
     }
 
-    fun reloadRuntimeConfigs() {
-        loadCoreConfig()
+    fun reloadRuntimeConfigs(): HZLConfigRegistry.BatchResult {
+        val result = HZLConfigRegistry.reloadAll()
+        ConfigCommentTranslatorProvider.getOrNull()?.reload()
         if (::messageService.isInitialized) {
-            messageService.load(coreConfig.messages)
+            messageService.reload()
         }
-        syncSlowTestCommands()
+        return result
     }
-
-    private fun syncSlowTestCommands() {
-        if (coreConfig.debug.slowTest.enabled) {
-            if (!slowTestCommandRegistered) {
-                chatCommandManager.register(slowTestOverRegistration)
-                slowTestCommandRegistered = true
-            }
-            return
-        }
-
-        if (slowTestCommandRegistered) {
-            chatCommandManager.unregister(slowTestOverRegistration.name)
-            slowTestCommandRegistered = false
-        }
-    }
-
-
-    
-
-
-
-
 
     private fun loadCoreConfig() {
-        val config = ConfigLoader.loadConfig<CoreConfig>(
-            dataDirectory = dataDirectory,
-            fileName = "core.conf",
-            defaultProvider = { CoreConfig() }
-        )
-        coreConfig = config
-        // 配置加载完成后，用 defaultLocale 覆盖 i18n 服务，使后续模块配置首次生成时使用正确语言
-        ConfigCommentTranslatorProvider.bind(ConfigCommentI18nService(dataDirectory, logger, config.messages.defaultLocale))
-        // 注册跨模块配置访问（Comment id → 配置项），并刷新缓存
-        HZLConfigRegistry.register("core", coreConfigAccess)
-        coreConfigAccess.reload()
+        HZLConfigRegistry.register(coreConfig)
+        coreConfig.reload()
     }
 
     private fun connectDatabase() {
         logger.info("正在初始化数据库...")
-        
-        val dbConfig = when (coreConfig.database.type.uppercase()) {
+
+        val config = coreConfig.get()
+        val dbConfig = when (config.database.type.uppercase()) {
             "SQLITE" -> {
-                val dbPath = dataDirectory.resolve(coreConfig.database.sqlite.path)
+                val dbPath = dataDirectory.resolve(config.database.sqlite.path)
                 // 确保数据库文件的父目录存在
                 dbPath.parent?.let { Files.createDirectories(it) }
                 DatabaseConfig.sqlite(
                     path = dbPath.toString(),
-                    tablePrefix = coreConfig.database.tablePrefix,
-                    connectionTimeout = coreConfig.database.pool.connectionTimeout,
-                    idleTimeout = coreConfig.database.pool.idleTimeout,
-                    maxLifetime = coreConfig.database.pool.maxLifetime
+                    tablePrefix = config.database.tablePrefix,
+                    connectionTimeout = config.database.pool.connectionTimeout,
+                    idleTimeout = config.database.pool.idleTimeout,
+                    maxLifetime = config.database.pool.maxLifetime
                 )
             }
             "MYSQL" -> {
                 DatabaseConfig.mysql(
-                    host = coreConfig.database.mysql.host,
-                    port = coreConfig.database.mysql.port,
-                    database = coreConfig.database.mysql.database,
-                    username = coreConfig.database.mysql.username,
-                    password = coreConfig.database.mysql.password,
-                    tablePrefix = coreConfig.database.tablePrefix,
-                    parameters = coreConfig.database.mysql.parameters,
-                    driverClassName = coreConfig.database.mysql.driverClassName,
-                    maximumPoolSize = coreConfig.database.pool.maximumPoolSize,
-                    minimumIdle = coreConfig.database.pool.minimumIdle,
-                    connectionTimeout = coreConfig.database.pool.connectionTimeout,
-                    idleTimeout = coreConfig.database.pool.idleTimeout,
-                    maxLifetime = coreConfig.database.pool.maxLifetime
+                    host = config.database.mysql.host,
+                    port = config.database.mysql.port,
+                    database = config.database.mysql.database,
+                    username = config.database.mysql.username,
+                    password = config.database.mysql.password,
+                    tablePrefix = config.database.tablePrefix,
+                    parameters = config.database.mysql.parameters,
+                    driverClassName = config.database.mysql.driverClassName,
+                    maximumPoolSize = config.database.pool.maximumPoolSize,
+                    minimumIdle = config.database.pool.minimumIdle,
+                    connectionTimeout = config.database.pool.connectionTimeout,
+                    idleTimeout = config.database.pool.idleTimeout,
+                    maxLifetime = config.database.pool.maxLifetime
                 )
             }
             "MARIADB" -> {
                 DatabaseConfig.mariadb(
-                    host = coreConfig.database.mariadb.host,
-                    port = coreConfig.database.mariadb.port,
-                    database = coreConfig.database.mariadb.database,
-                    username = coreConfig.database.mariadb.username,
-                    password = coreConfig.database.mariadb.password,
-                    tablePrefix = coreConfig.database.tablePrefix,
-                    parameters = coreConfig.database.mariadb.parameters,
-                    driverClassName = coreConfig.database.mariadb.driverClassName,
-                    maximumPoolSize = coreConfig.database.pool.maximumPoolSize,
-                    minimumIdle = coreConfig.database.pool.minimumIdle,
-                    connectionTimeout = coreConfig.database.pool.connectionTimeout,
-                    idleTimeout = coreConfig.database.pool.idleTimeout,
-                    maxLifetime = coreConfig.database.pool.maxLifetime
+                    host = config.database.mariadb.host,
+                    port = config.database.mariadb.port,
+                    database = config.database.mariadb.database,
+                    username = config.database.mariadb.username,
+                    password = config.database.mariadb.password,
+                    tablePrefix = config.database.tablePrefix,
+                    parameters = config.database.mariadb.parameters,
+                    driverClassName = config.database.mariadb.driverClassName,
+                    maximumPoolSize = config.database.pool.maximumPoolSize,
+                    minimumIdle = config.database.pool.minimumIdle,
+                    connectionTimeout = config.database.pool.connectionTimeout,
+                    idleTimeout = config.database.pool.idleTimeout,
+                    maxLifetime = config.database.pool.maxLifetime
                 )
             }
             "H2" -> {
@@ -489,13 +461,13 @@ class HyperZoneLoginMain(
                 )
             }
             else -> {
-                logger.error("不支持的数据库类型: ${coreConfig.database.type}, 使用默认 SQLite")
-                val dbPath = dataDirectory.resolve(coreConfig.database.sqlite.path)
+                logger.error("不支持的数据库类型: ${config.database.type}, 使用默认 SQLite")
+                val dbPath = dataDirectory.resolve(config.database.sqlite.path)
                 // 确保数据库文件的父目录存在
                 dbPath.parent?.let { Files.createDirectories(it) }
                 DatabaseConfig.sqlite(
                     path = dbPath.toString(),
-                    tablePrefix = coreConfig.database.tablePrefix
+                    tablePrefix = config.database.tablePrefix
                 )
             }
         }
